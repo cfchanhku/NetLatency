@@ -34,6 +34,20 @@ _MSEARCH = (
 ).encode("ascii")
 
 
+def _run_command(command: list[str], timeout: float) -> subprocess.CompletedProcess[str]:
+    """Run a diagnostic command without opening a console on Windows."""
+    options = {
+        "capture_output": True,
+        "text": True,
+        "timeout": timeout,
+    }
+    if sys.platform == "win32":
+        options["creationflags"] = getattr(
+            subprocess, "CREATE_NO_WINDOW", 0x08000000
+        )
+    return subprocess.run(command, **options)
+
+
 def _is_ipv4(value: str) -> bool:
     try:
         socket.inet_pton(socket.AF_INET, value)
@@ -78,12 +92,7 @@ def get_default_gateway(timeout: float = 5.0) -> str | None:
         return None
 
     try:
-        result = subprocess.run(
-            command,
-            capture_output=True,
-            text=True,
-            timeout=timeout,
-        )
+        result = _run_command(command, timeout)
     except (OSError, subprocess.TimeoutExpired, ValueError):
         return None
     if result.returncode != 0:
@@ -139,12 +148,7 @@ def ping_host(
         return summarize_rtts([], 100.0)
 
     try:
-        result = subprocess.run(
-            command,
-            capture_output=True,
-            text=True,
-            timeout=timeout,
-        )
+        result = _run_command(command, timeout)
     except Exception:
         return summarize_rtts([], 100.0)
     if result.returncode != 0:
@@ -209,12 +213,7 @@ def run_traceroute(
         return {"target": target, "status": "error", "hops": []}
 
     try:
-        result = subprocess.run(
-            command,
-            capture_output=True,
-            text=True,
-            timeout=timeout,
-        )
+        result = _run_command(command, timeout)
     except subprocess.TimeoutExpired:
         return {"target": target, "status": "timeout", "hops": []}
     except Exception:

@@ -67,7 +67,7 @@ def test_get_default_gateway_windows_and_failures(monkeypatch):
     calls = []
 
     def fake_run(args, **kwargs):
-        calls.append(args)
+        calls.append((args, kwargs))
         return _process_result(
             "0.0.0.0 0.0.0.0 192.168.1.1 192.168.1.100 25\n"
         )
@@ -75,7 +75,19 @@ def test_get_default_gateway_windows_and_failures(monkeypatch):
     monkeypatch.setattr(lan_diag.sys, "platform", "win32")
     monkeypatch.setattr(lan_diag.subprocess, "run", fake_run)
     assert lan_diag.get_default_gateway() == "192.168.1.1"
-    assert calls == [["route", "print", "-4"]]
+    assert calls == [
+        (
+            ["route", "print", "-4"],
+            {
+                "capture_output": True,
+                "text": True,
+                "timeout": 5.0,
+                "creationflags": getattr(
+                    lan_diag.subprocess, "CREATE_NO_WINDOW", 0x08000000
+                ),
+            },
+        )
+    ]
 
     monkeypatch.setattr(
         lan_diag.subprocess,
@@ -164,7 +176,7 @@ def test_ping_host_uses_windows_command_and_fails_closed(monkeypatch):
     calls = []
 
     def fake_run(args, **kwargs):
-        calls.append(args)
+        calls.append((args, kwargs))
         return _process_result("Reply: time<1ms\n(0% loss)\n")
 
     monkeypatch.setattr(lan_diag.sys, "platform", "win32")
@@ -176,7 +188,19 @@ def test_ping_host_uses_windows_command_and_fails_closed(monkeypatch):
         "loss_pct": 0.0,
         "count": 1,
     }
-    assert calls == [["ping", "-n", "2", "-w", "2000", "192.168.1.1"]]
+    assert calls == [
+        (
+            ["ping", "-n", "2", "-w", "2000", "192.168.1.1"],
+            {
+                "capture_output": True,
+                "text": True,
+                "timeout": 10.0,
+                "creationflags": getattr(
+                    lan_diag.subprocess, "CREATE_NO_WINDOW", 0x08000000
+                ),
+            },
+        )
+    ]
 
     monkeypatch.setattr(
         lan_diag.subprocess,
@@ -266,6 +290,14 @@ def test_run_traceroute_uses_exact_platform_commands(monkeypatch):
         "1000",
         "example.com",
     ]
+    assert calls[0][1] == {
+        "capture_output": True,
+        "text": True,
+        "timeout": 30.0,
+        "creationflags": getattr(
+            lan_diag.subprocess, "CREATE_NO_WINDOW", 0x08000000
+        ),
+    }
 
 
 def test_run_traceroute_timeout_and_launch_error(monkeypatch):
