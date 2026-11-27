@@ -1,0 +1,279 @@
+# Architecture
+
+Version: 1.20.3
+
+## Project Overview
+
+A lightweight Python desktop diagnostic tool for TCP latency to `smartplay.lcsd.gov.hk:443` and Hong Kong Observatory time from `stdtime.gov.hk` via NTP.
+
+## Goals & Non-Goals
+
+Provide a simple cross-platform view of connection latency and NTP time. This is not a booking bot, does not automate bookings, and does not aim to improve booking success.
+
+## Tech Stack
+
+Python, Tkinter, `ntplib`, and PyInstaller; `pytest` is used for development testing.
+
+## File Structure
+
+```text
+app.py
+advice.py
+monitor.py
+report.py
+lan_diag.py
+i18n.py
+chart.py
+pulse.py
+version.py
+requirements.txt
+architecture.md
+changelog.md
+README.md
+TEST_REPORT.md
+.gitignore
+pytest.ini
+build_win.bat
+build_mac.sh
+tests/
+├── __init__.py
+├── test_monitor.py
+├── test_i18n.py
+├── test_version.py
+├── test_time_format.py
+├── test_hko_clock.py
+├── test_app_state.py
+├── test_advice.py
+├── test_host_resolve.py
+├── test_chart.py
+├── test_ntp_status.py
+├── test_report.py
+├── test_lan_diag.py
+└── test_pulse.py
+```
+
+## Module Responsibilities
+
+- `app.py`: Tkinter interface, probe controls, result queue polling, chart rendering, recording lifecycle, report window, local network panel, live assessment verdict, and display statistics. The resizable main window defaults to 480 × 640 px.
+- `advice.py`: pure, deterministic threshold grading and assessment-key generation; no Tkinter, I/O, subprocess, or localization dependency.
+- `monitor.py`: measures TCP connection latency, resolves editable host input, and provides HKO NTP offset and time helpers; contains no GUI code.
+- `report.py`: Tk-free recording mode, localized plain-text report helpers, and LAN RTT aggregation.
+- `lan_diag.py`: standard-library-only default gateway, router identification, ping, and traceroute diagnostics with locale-independent parsers.
+- `chart.py`: Tk-free ring buffer and coordinate/bounds helpers for the live latency chart.
+- `pulse.py`: pure helpers for the six-pip indicator and value-flash state.
+- `i18n.py`: in-memory English and Hong Kong Traditional Chinese translations.
+- `version.py`: single source of truth for the application version.
+- `tests/`: automated tests.
+
+### UI
+
+The app title is “Network Latency Monitor” in English and “網絡延遲監測器” in Traditional Chinese. The title and header label are refreshed through `retranslate_ui()`. The title, full-label 9-point language toggle, version/developer subtitle, Local Network panel, and compact live assessment verdict fit at the resizable 480 × 640 px default and minimum window size; no geometry or font adjustment was needed.
+
+An empty Host submission keeps the existing status-bar message and opens one modal `tk.Toplevel` with localized title, body, and a single localized OK button. The dialog is transient, non-resizable, centered over the main window, and uses `grab_set()`; repeated Start attempts raise and focus the existing dialog. Return, Escape, and the window close control dismiss it and return focus to Host. Main-window close destroys the dialog before the root.
+
+The metrics panel heading uses the existing `metrics_title` i18n key, whose name remains unchanged for stability. Its English text is “Metrics (Latency in millisecond ms)” and its Traditional Chinese text is “指標（延遲，毫秒 ms）”; the Help window title uses the same wording. `retranslate_ui()` updates both titles without changing metric values or their update cadence. At the 480 × 640 px main-window default and 560 × 520 px Help-window size, the heading fits at the existing font size; no geometry or font adjustment was needed. Reports have no “Metrics” section heading, so report content is unchanged.
+
+### Animations
+
+The Average value and Gateway (Router) RTT line use the ttk `PulseOn.TLabel` and `PulseOff.TLabel` styles, which differ only by foreground color. Their widget fonts are bold at their existing sizes: 10 pt for Average and 9 pt for Gateway RTT. While running, the styles alternate between red (`#c62828`) and dark grey (`#444444`) with a 500 ms `root.after` callback. This is a 2 Hz state-change rate, deliberately below the 3 Hz photosensitivity threshold.
+
+The six bold hyphens beside the Metrics heading are text items on a 150 × 24 px Canvas, set in a bold 14 pt font derived from `self._ui_font_family()`. Their horizontal spacing is based on the measured hyphen width plus an 8 px gap, with the six-item group centered in the Canvas. The header frame is 24 px high with its existing 4 px bottom spacing; the main window remains 480 × 640 px. The default grey is `#999999`; active pips use brighter green `#00a000`. On every 1000 ms pip tick, all six Canvas items are set to green or grey from `pulse.pip_states(self._pip_step)`.
+
+By default, `pip_states()` cumulatively fills the pips and holds the all-green state for one extra step. For six pips, the seven-step cycle is:
+
+| Step | Lit pips |
+|---:|---|
+| 0 | 0 |
+| 1 | 0–1 |
+| 2 | 0–2 |
+| 3 | 0–3 |
+| 4 | 0–4 |
+| 5 | 0–5 |
+| 6 | 0–5 (all-green hold) |
+| 7 | wraps to step 0 |
+
+Thus all six pips are green at steps 5 and 6 before the cycle restarts. `pip_states()` also accepts `hold_full=False` for a cycle of exactly `count` steps. `pulse.next_flash_state()` provides the pure flash toggle. `retranslate_ui()` does not touch the pips or reset the selected flash style; language changes update neither timer nor animation progress.
+
+Both animations use their own timers and only change label styles or Canvas item colours. They do not use the 100 ms HKO clock tick, chart redraws, text formatting, layout work, or network operations. Start creates each timer at most once. The shared cancellation routine is called on every lifecycle exit:
+
+| Event | Flash timer and values | Pip timer and indicator |
+|---|---|---|
+| Stop | Cancel; leave values bold red | Cancel; reset step to 0 and all pips to grey |
+| Reset | Cancel; leave values bold red | Cancel; reset step to 0 and all pips to grey |
+| Window close | Cancel before destroying the root | Cancel, reset step to 0 and all pips to grey before destroying the root |
+
+### Host Resolution
+
+The editable `ttk.Combobox` starts empty, uses `state="normal"` while stopped, and has `takefocus=True`; it has no placeholder or overlay. A `<Button-1>` binding calls `focus_set()` without suppressing the default class binding, so one click places the insertion cursor and allows typing. On each Host `<KeyRelease>`, a 400 ms debounce is scheduled; when the trimmed field value is exactly `"1"`, it is replaced in-place with `"SmartPlay"` and the cursor moves to the end. Any other input is unchanged, so values such as `"10.0.0.1"` remain safe while the user continues typing. `<Return>`, `<KP_Enter>`, FocusOut, and Start expand `"1"` immediately. Start reads the actual field text and passes it through the existing `resolve_host()` path. Reset clears the field when stopped, and language changes do not modify Host text.
+
+`monitor.HOST_SHORTCUTS` maps the exact, case-sensitive inputs `"1"` and `"SmartPlay"` to `smartplay.lcsd.gov.hk`. The lowercase `"smartplay"` is not a shortcut: it follows normal hostname normalization, is lowercased, then rejected as a single-label hostname. Other domain inputs remain accepted; `resolve_host()` strips whitespace, scheme, path, query, and fragment, lowercases the hostname, and rejects empty or single-label names other than `localhost`.
+
+### Host Field Focus Indicator
+
+The Host control is a `ttk.Combobox` with `HostActive.TCombobox` and `HostIdle.TCombobox` styles for the yellow (`#FFF3B0`) and white (`#FFFFFF`) field backgrounds. Because macOS Aqua can ignore ttk `fieldbackground`, the widget is always wrapped in a `tk.Frame` with 2 px padding; its background changes with the state to provide an unconditional 2 px halo. The app does not change the global ttk theme for this indicator. The active style changes only the field background; disabled text retains the platform's native ttk rendering.
+
+`<FocusIn>` activates the yellow state. `<FocusOut>` still handles the existing shortcut behavior but deliberately does not clear the color: disabling the field on Start can fire that event, and yellow remains visible during the run. The state returns to white on stopped Reset, in the shared `_stop()` path for manual Stop and timed auto-stop (`_auto_stop()` calls `_stop(auto=True)`), and before the root is destroyed by `WM_DELETE_WINDOW`.
+
+### Interval and Reset
+
+The probe interval is restricted to whole seconds from 2 through 10, with a default of 2 seconds; Start rejects invalid typed values rather than clamping them. Reset always clears all six statistics. When monitoring is stopped it clears Host to an empty value; while monitoring is running it leaves Host unchanged and displays a localized note. While stopped, the editable field remains in `normal` state with `takefocus=True`.
+
+### Live Chart
+
+The chart uses `tkinter.Canvas` only; no matplotlib or plotting dependency is used. `chart.py` provides the ring buffer, time-window helpers, and a dynamic ±4 ms band around the current Average. The lower Y bound is clamped to 0 ms, and values outside the band are pinned to the plot edge. The app stores aligned `(latest_or_None, average_or_None, monotonic_timestamp)` samples in a 120-entry ring buffer. This existing capacity is retained to preserve recent history and boundary neighbours; only the 60-second visible window is drawn. Redraws occur on each sample, a 50 ms debounced resize, retranslation, and Reset; Stop preserves the displayed curves. The HKO clock tick does not redraw the chart.
+
+The Average value is labelled above the red curve at the lower-middle sample index (`center_sample_index()`, `floor((total - 1) / 2)`); if its Average is missing or outside the current band, the renderer searches outward for the nearest valid sample and skips the label if none exists. Latest values are labelled at green sample points, with `label_stride()` increasing the index step only when horizontal spacing would be below 26 px. Average labels are skipped within 24 px of either horizontal plot edge, and Latest labels within 12 px; text bounds are clamped to `[top + 2, bottom - 2]`. Latest labels are drawn after the green polyline; the red polyline follows, and the Average label is drawn last. A single full-buffer redraw with the time axis measured 1.007 ms on the development machine.
+
+The X axis is time-proportional and always spans the fixed `chart.WINDOW_S` duration of 60 seconds, from `time.monotonic() - WINDOW_S` to the current monotonic time at redraw. `map_x_time()` maps in-window timestamps without clamping; `select_window_samples()` includes the in-window samples plus at most one chronological neighbour on either side. The renderer pins an out-of-window neighbour to the corresponding plot edge with `clip_x()` so line segments enter and leave at the boundary. If the buffer is empty or contains no in-window samples, the chart shows the existing “No data yet” state rather than drawing stale points.
+
+The axis uses `time_axis_ticks()` with a 15-second grid anchored at the left edge and always includes the exact right-edge timestamp. A 60-second window therefore labels approximately `-60s`, `-45s`, `-30s`, `-15s`, and `0s`. `format_tick_offset()` displays whole-second offsets, rounding half away from zero. Because a non-grid-aligned final tick can be close to the preceding grid tick, labels use actual Canvas bounding boxes to avoid overlap and clipping; the final `0s` label takes priority. The Average label is anchored at the in-window sample nearest the window's mid-time, then searches outward for the nearest valid Average within the current Y band. Latest labels are drawn only for in-window samples. Their existing `label_stride()` remains index-based, so it only approximates horizontal spacing if the probe interval changes during a run.
+
+There is no smooth animation or periodic chart redraw: rendering remains once per incoming sample, once per debounced resize, and once per retranslation or Reset. In particular, the 100 ms HKO clock tick does not redraw or scroll the chart. `map_x()` remains for compatibility and is deprecated as index-spaced; new rendering uses `map_x_time()`. Reset clears the buffer and therefore returns the chart to its no-data state.
+
+## Assessment Engine
+
+`advice.py` applies deterministic thresholds and returns rating identifiers, dimension grades, strengths, weaknesses, and suggestions as stable i18n keys with preformatted string parameters. It never imports Tkinter or `i18n`, and it performs no I/O. Callers pass the gateway RTT average as the optional `gateway_avg` stats value; `lan` is used only to detect when the first traceroute hop differs from the known gateway.
+
+| Dimension | Good | Fair | Poor |
+|---|---:|---:|---:|
+| WAN average latency | ≤ 30.0 ms | ≤ 80.0 ms | > 80.0 ms |
+| WAN stability (`max / avg`) | ≤ 2.0 | ≤ 5.0 | > 5.0 |
+| WAN loss | ≤ 0.5% | ≤ 2.0% | > 2.0% |
+| Gateway RTT average | ≤ 2.0 ms | ≤ 10.0 ms | > 10.0 ms |
+| NTP failures | 0 | ≤ 2 | > 2 |
+| Probe count | ≥ 30 | ≥ 10 | < 10 (insufficient) |
+
+The overall rating is `insufficient` whenever the probe-count grade is insufficient; otherwise any poor dimension makes it `poor`, any fair dimension makes it `fair`, and all remaining cases are `good`. A traceroute first-hop mismatch adds a weakness but does not independently change the rating. Missing or invalid inputs produce missing dimension grades rather than raising.
+
+The main window shows a localized pending verdict until the first processed probe, then recomputes the assessment for every latency result. It stores only the rating and weakness count for display; translation is applied when rendering, and the live label uses green, amber, red, or grey for good, fair, poor, or insufficient. The report builds an assessment from its final recorded summary and LAN snapshot, rendering the same keys at report-build time so the existing language-toggle regeneration localizes the whole section without changing numeric parameters.
+
+The report includes strengths, weaknesses, and suggestions, including a localized “None found” line when there are no weaknesses. Its caveat is: “This rule-based assessment reflects only the recorded window and is not a prediction of booking outcomes.” Gateway suggestions mention that ICMP de-prioritization can make ping RTT differ from forwarding delay.
+
+## Recording Modes and Reports
+
+The Start controls provide `report.MODE_1MIN` (`"1min"`), `report.MODE_2MIN` (`"2min"`), and `report.MODE_MANUAL` (`"manual"`). `MODE_1MIN` is selected on launch and restored by Reset while monitoring is stopped; Reset leaves the selected mode unchanged while monitoring is running. `report.mode_duration()` maps timed modes to 60 or 120 seconds and manual mode to no duration. Timed runs schedule `_auto_stop()` on the Tk main thread with `root.after`; it delegates to the common `_stop(auto=True)` path. Manual mode runs until Stop and never opens a report. Reset cancels any pending auto-stop and clears the active recording samples without opening a report.
+
+Timed samples are captured by the main thread as dictionaries containing `ts_hko`, `ts_local`, `latest`, `average`, `min`, `max`, `loss_rate`, `probes_total`, and `probes_ok`. Per-run NTP success and failure counts are tracked alongside these samples. `report.build_report(meta, samples, lan=None)` formats the run metadata, summary statistics, NTP state, Assessment, general RTT benchmarks, optional Local Network sections, and one table row per sample as localized plain text, using the HKO timestamp when available and local time otherwise. It also includes the same TCP-handshake caveat as Help. The recorded host metadata uses the resolved hostname, falling back to localized Unknown when empty; traceroute continues to receive the same resolved target.
+
+The single `ReportWindow` is a transient, read-only, scrollable 640×520 Tkinter window. Its Copy button sends the full report text to the system clipboard; Close clears the app's report-window reference and stored report data. If a report is already open, a newer report refreshes that window and raises it rather than creating a duplicate. Language changes regenerate the report in place and preserve the current scroll position. The main window's default and minimum geometry is 480×640 to fit the three mode radio buttons, controls, and Local Network panel.
+
+Timed reports pass an in-memory `lan` mapping with `gateway_ip`, `router` (`manufacturer`, `model`, `friendly_name`, `source`), `gateway_rtt` (`min`, `avg`, `max`, `loss_pct`, `count`), and `traceroute` (`target`, `status`, `hops` containing `hop`, `ip`, and `rtts_ms`). `report.aggregate_gateway_rtt()` combines each 10-second gateway probe using the minimum of minima, mean of averages, maximum of maxima, mean loss, and total successful RTT count; an empty input has null latency values, 100% loss, and zero count.
+
+Each timed Start initializes its trace result to `not_run` and launches `lan_diag.run_traceroute()` for the resolved monitoring host in a daemon worker thread. Neither Start nor Stop waits for that worker. The report snapshots the last result available at Stop; if traceroute is still running then, the report shows the localized “Traceroute not run” fallback. Later completion does not retroactively alter the already-open report. The report's Local Network section is generated from the stored `_report_lan` snapshot, so language changes retranslate section labels, status, and SSDP/HTTP source text while retaining hop values and numbers.
+
+## LAN Diagnostics
+
+`lan_diag.py` uses only the Python standard library and has no Tkinter dependency. Its parsing helpers are pure; subprocess and network functions are synchronous and must be called by a worker thread. Gateway and route parsing use numeric addresses and hop numbers rather than localized labels. Ping RTTs are extracted with locale-independent `time=<n> ms` and `time<1ms` patterns, while traceroute parsing uses hop numbers, IPv4 tokens, and numeric RTTs. A ping result below 1 ms is reported as 1.0 ms.
+
+| Diagnostic | macOS | Windows |
+|---|---|---|
+| Default gateway | `route -n get default` | `route print -4` |
+| Gateway/host ping | `ping -c <count> -W 2000 <host>` | `ping -n <count> -w 2000 <host>` |
+| Traceroute | `traceroute -n -m <max_hops> -w 1 -q 1 <target>` | `tracert -d -h <max_hops> -w 1000 <target>` |
+
+Router identification is best-effort: send an SSDP M-SEARCH for an Internet Gateway Device, fetch and parse the first advertised UPnP description, then fall back to the gateway's HTTP root page (`<title>` and `Server` header); if both provide no identity, return source `none`. Network operations use bounded timeouts and report missing data rather than raising. Gateway MAC/OUI lookup, an OUI database, and SNMP are deliberately out of scope.
+
+### Local Network Panel
+
+The compact, localized Local Network panel appears below HK Observatory Time and above the chart. Its two rows show the cached default gateway plus best-effort manufacturer/model or friendly name, and the latest gateway RTT summary; unknown values remain localized and the last values remain visible after Stop.
+
+Gateway discovery and router identification run once in a short-lived worker after the window is created, never on the Tk main thread. The app caches results in `_gateway_ip` and `_router_info`; if discovery returned no gateway, pressing Start after a previous stop retries discovery. The existing measurement worker performs a gateway ping every 10 seconds while monitoring, only when `_gateway_ip` is known, and sends the summary through the existing queue as `gateway_rtt`. Discovery sends `gateway_info` and `router_info` queue messages. The main thread handles these messages, updates `_gateway_rtt`, and refreshes the panel. No discovery runs periodically. The ping is bounded by the subprocess timeout (10 seconds), and the worker checks the Stop Event before and after the probe.
+
+The cached panel state is `_gateway_ip`, `_router_info`, and `_gateway_rtt`; `format_gateway_line()` and `format_gateway_rtt_line()` render those values through the current `i18n.t()` language. Retrying unknown gateway discovery on Start is protected by a pending flag so the startup attempt and a rapid Start do not launch duplicate discovery threads.
+
+The main-window RTT row and report summary use the existing `lan_gateway_rtt` and `report_gateway_rtt` keys, rendered as “Gateway (Router) RTT” / “閘道（路由器）往返時間”. The report reference heading uses the existing `ref_gateway_heading` key, rendered as “Gateway (Router) RTT Reference” / “閘道（路由器）往返時間參考”. The key names remain unchanged.
+
+### Gateway RTT References
+
+The Local Network section of each report includes informational average-RTT bands: Excellent (≤ 2 ms), Good (> 2–5 ms), Fair (> 5–20 ms), and Poor (> 20 ms). Each row includes its English or Traditional Chinese basis prose from `GATEWAY_RTT_REFERENCES`; the prose stays in the reference data because it is citation-style explanation, while the heading, ratings, footer, grade note, and value marker are localized with i18n. The value marker appears only when a gateway average is available, but the reference block remains present when LAN diagnostics or gateway RTT data are unavailable.
+
+The references name OneUptime's traceroute guidance, RTINGS' Wi-Fi latency study, Mersive's network metrics guide, and Router Portal's gateway latency guide. These benchmark bands are explanatory and do not alter `advice.py`: the app retains its stricter gateway grades of Good ≤ 2 ms, Fair ≤ 10 ms, and Poor > 10 ms, reflecting a wired baseline. The report's grade note explains why a Wi-Fi value can fit a public reference band and still receive a lower app grade.
+
+### General RTT Benchmarks
+
+`report.RTT_BENCHMARKS` is the single source of the four educational RTT rows rendered in both the Help dialog and recording reports. Its source comment cites Speedtest.now ping ranges, the ITU G.114 mouth-to-ear guidance, and Hong Kong local/regional latency figures. The localized rows share `rtt_*` translation keys and are followed by a general caveat and Hong Kong context note.
+
+These broad WAN benchmarks are educational only: they do not change `advice.py` assessment thresholds or the separate `GATEWAY_RTT_REFERENCES` block. In reports, the general section has no per-run value marker; that comparison remains in the Local Network Gateway RTT reference block. Help and report content are rebuilt from the same constant and current language.
+
+## Versioning
+
+`version.py` defines `__version__` as the single source of truth. When changing it, update the `Version:` header in `architecture.md` and add a matching heading and entry to `changelog.md` in the same change. `tests/test_version.py` enforces semantic-version format and checks that both documentation versions match the code.
+
+The app subtitle uses a universal `v` prefix with `__version__` from `version.py`.
+
+## Threading Model
+
+The UI remains responsive by running network calls on a worker thread. A running event gates activity, while a stop event makes probe-interval waits interruptible. The worker puts latency and time result dictionaries into a thread-safe `queue.Queue`. Tkinter's `root.after(200, ...)` polls the queue and updates widgets only on the main thread. Stop clears the running event and sets the stop event; window close also cancels the HKO clock callback, joins the worker with a timeout, then destroys the root.
+
+## Data Flow
+
+The worker measures TCP connection latency at the configured interval and synchronizes the HKO clock immediately, then uses a success/retry deadline for later NTP requests. It posts `latency` and `hko_sync` results to the queue. The UI drains results during scheduled polling, updates latency totals and success/failure statistics, and renders the latest time and status.
+
+## Time Display
+
+Timestamps use the canonical format `YYYY-MM-DD HH:MM:SS.mmm`. The status bar reports the last NTP sync event and its age rather than displaying the live clock. A stale marker is shown when the latest sync fails or is more than 90 seconds old.
+
+### HKO Clock
+
+The worker samples `tx_time` and computes a monotonic clock offset. While monitoring is running, the UI interpolates current HKO time from `time.monotonic() + offset` and refreshes the “HK Observatory Time” label every 100 ms. Stop cancels the scheduled tick and leaves the last displayed value unchanged; Start resumes from the current monotonic time using the retained offset. The display is explicitly UTC+8. A failed sync preserves the previous offset so the clock continues ticking while running; the status bar reports NTP health according to the failure state. While stopped, the status bar shows the stopped status instead of updating the NTP-sync age counter. The existing `hko_time_prefix` i18n key is retained; English displays “HK Observatory Time: ” and Traditional Chinese displays “香港天文台時間：”.
+
+### NTP Failure Handling
+
+`monitor.ntp_status()` classifies the status as pending (no success, fewer than three failures), unavailable (no success after three failures), retrying (one or two failures after a success), stale (three failures after a success or a success older than 90 seconds), or ok. Retry delays are:
+
+| Consecutive failures | Delay |
+| --- | ---: |
+| 0 (success) | 30 seconds |
+| 1 | 5 seconds |
+| 2 | 10 seconds |
+| 3 | 20 seconds |
+| 4 or more | 30 seconds |
+
+Worker waits use a Stop event so shutdown remains responsive without changing the TCP probe cadence. Raw NTP exception text is kept out of the UI and written to stderr once at the start of each failure episode. Failed syncs do not clear the last good monotonic offset, so the HKO clock continues ticking from it while monitoring runs.
+
+## Internationalisation
+
+`i18n.py` stores English (`en`) and Hong Kong Traditional Chinese (`zh_HK`) strings in plain dictionaries. Translation keys use stable `snake_case` names and must be present in both language maps. The in-memory language toggle defaults to English each launch; `retranslate_ui()` reapplies translated widget labels while leaving metric values intact. For Chinese UI text, fonts are tried in this order: PingFang HK, Heiti TC, Microsoft JhengHei, then the Tk default font.
+
+The subtitle's developer name is localized through the `developer_name` key. `retranslate_ui()` refreshes the subtitle with the selected language while preserving its version and separator.
+
+User-facing documentation text is brand-neutral; the only remaining brand occurrence in static UI wording is the `1`-shortcut display value. Runtime host input and the resolved endpoint in the report are technical data and remain visible as such.
+
+The top-right language toggle uses `lang_btn_to_zh` (“繁體中文 (Trad. Chi)”) and `lang_btn_to_en` (“English (英文)”); these are language names and therefore have the same exact strings in both language maps. The 9-point `Compact.TButton` style keeps full labels without a fixed width. The Gateway label uses `lan_gateway` (“Gateway (Router)” / “閘道（路由器）”) in both the Local Network panel and report.
+
+The Help button opens one non-modal, transient help window. Opening it again raises and focuses the existing window; changing language updates its title and Close button and re-renders its text in place. Help content is stored in the same bilingual translation maps.
+
+## Help Content
+
+The Help window explains eight sections in English and Hong Kong Traditional Chinese:
+
+- Latest
+- Average
+- Min
+- Max
+- Loss rate
+- Probes
+- Reading the metrics together
+- Important caveat
+
+## Error Handling
+
+Invalid hosts and intervals outside 2–10 whole seconds are reported in the status bar without starting a worker. Worker exceptions are sent through the result queue and displayed by the UI. Failed TCP probes count toward loss rate, and NTP failure messages remain visible in the time panel.
+
+## Packaging Strategy
+
+Install dependencies with `pip install -r requirements.txt`, then build on the target operating system:
+
+```powershell
+pyinstaller --onefile --windowed --name SmartPlayLatency app.py
+```
+
+```bash
+pyinstaller --windowed --name SmartPlayLatency app.py
+```
+
+The Windows command is for Windows and the macOS command is for macOS. PyInstaller cannot cross-compile, so build separately on each OS. These personal-use builds are unsigned; Windows may show SmartScreen warnings and macOS may require right-clicking the app and choosing Open. Public distribution signing and notarization are out of scope.
+
+## Limitations
+
+Measurement results depend on network availability and the remote TCP and NTP services. TCP handshake latency is not queue speed, and NTP precision depends on network conditions at millisecond level rather than an atomic-clock reference.

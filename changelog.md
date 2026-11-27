@@ -1,0 +1,390 @@
+# Changelog
+
+All notable changes to this project are documented here. This project follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
+
+Version: 1.20.3
+
+## [1.20.3] - 2026-11-27
+
+### Changed
+
+- macOS build script now uses `--onedir` (no `--onefile`), full ad-hoc signing of nested binaries, signature verification, and a staged DMG with Applications symlink
+
+### Fixed
+
+- Fixed app failing to launch silently on macOS Tahoe 26 due to missing/incomplete code signature
+
+## [1.20.2] - 2026-11-26
+
+### Fixed
+
+- Corrected the guarded Host indicator test to check ttk disabled state with `instate()`
+
+### Documentation
+
+- Updated `TEST_REPORT.md` with v1.20.2 QA results, Host indicator coverage, and manual-visual-check limitations
+
+## [1.20.1] - 2026-11-26
+
+### Added
+
+- Added a yellow active-state indicator to the Host field, reverting to white on Reset, Stop, timed auto-stop, and window close
+
+### Changed
+
+- Added a 2 px Frame-halo fallback for macOS Aqua, where ttk `fieldbackground` may be ignored
+
+## [1.20.0] - 2026-11-26
+
+### Added
+
+- Added the General RTT Benchmarks section to Help and reports, backed by a shared `RTT_BENCHMARKS` constant, localized `rtt_*` keys, and focused tests
+
+### Changed
+
+- Updated `TEST_REPORT.md` with v1.20.0 automated results, benchmark QA checks, and known limitations
+
+## [1.19.0] - 2026-11-26
+
+### Changed
+
+- Enlarged the six-pip indicator to a 24 px canvas with 14 pt bold hyphens and brighter green
+- Changed the six-pip animation to cumulative fill with an additional one-second all-green hold step before looping
+- Added cumulative semantics and the `hold_full` option to `pip_states()`
+
+## [1.18.1] - 2026-11-26
+
+### Changed
+
+- Renamed the main-window and report gateway RTT labels to “Gateway (Router) RTT” / “閘道（路由器）往返時間”, including assessment suggestions
+- Renamed the report reference heading to “Gateway (Router) RTT Reference” / “閘道（路由器）往返時間參考”
+- Kept the existing i18n key names unchanged; the Help dialog had no matching old label
+- Updated `TEST_REPORT.md` with v1.18.1 automated results and text-label QA status
+
+## [1.18.0] - 2026-11-26
+
+### Added
+
+- Added bold, red, flashing Average and Gateway RTT values, plus an animated six-pip Start indicator beside the Metrics heading
+- Added Tk-free `pulse.py` helpers and focused unit/lifecycle tests
+
+### Changed
+
+- Documented animation timing, accessibility rationale, independent timers, and Stop/Reset/close cancellation
+- Updated `TEST_REPORT.md` with v1.18.0 automated results, area-by-area QA status, and known limitations
+
+## [1.17.4] - 2026-11-26
+
+### Added
+
+- Added a localized modal pop-up when Start is pressed with an empty Host
+- Added Tk lifecycle and localization tests and updated `TEST_REPORT.md`
+
+### Changed
+
+- Updated language-toggle labels and Gateway label wording in the panel and report
+- Reused the `lan_gateway` translation key for the report Gateway label
+
+### Removed
+
+- Replaced the obsolete compact language-toggle translation keys with `lang_btn_to_zh` and `lang_btn_to_en`
+
+## [1.17.3] - 2026-11-26
+
+### Changed
+
+- Removed brand wording from Help content and README; report caveat text is brand-neutral, and the report host line now shows the resolved hostname
+
+### Added
+
+- Added `tests/test_brand_neutral.py` regression coverage for translations, README text, and report output
+- Updated `TEST_REPORT.md` with v1.17.3 automated QA results and the pre-change brand inventory
+
+## [1.17.2] - 2026-11-26
+
+### Changed
+
+- Renamed the main-window heading to “Metrics (Latency in millisecond ms)” (en) / “指標（延遲，毫秒 ms）” (zh_HK), and updated the Help window title; report content is unchanged because it has no Metrics section heading
+- Updated `TEST_REPORT.md` with the v1.17.2 automated results, QA checklist, known limitations, and local gateway RTT sample
+
+## [1.17.1] - 2026-11-26
+
+### Changed
+
+- Default recording mode is now “Record 1 min” instead of Manual; Reset restores the default mode while stopped
+
+## [1.17.0] - 2026-11-26
+
+### Added
+
+- Cited Gateway RTT reference ranges, localized labels, a matching-value marker, and a note explaining the app's stricter wired-baseline grading
+
+## [1.16.3] - 2026-11-26
+
+### Changed
+
+- Host field no longer displays hint text and remains empty on launch and after Reset
+- Updated `TEST_REPORT.md` with the v1.16.3 QA checklist and automated results
+
+### Added
+
+- Typing `1` expands to `SmartPlay` in the Host field after a 400 ms debounce, or immediately on Enter, FocusOut, and Start
+
+### Removed
+
+- Removed the `host_placeholder` i18n key and placeholder state
+
+## [1.16.2] - 2026-11-25
+
+### Fixed
+
+- A single click in the Host field now focuses it, clears the placeholder, and accepts typing
+
+### Changed
+
+- Renamed the displayed time label to “HK Observatory Time” in English and “香港天文台時間” in Traditional Chinese; updated related report, time-status, and CLI smoke-output wording
+- Updated `TEST_REPORT.md` with the v1.16.2 QA checklist, module results, and known limitations
+
+## [1.16.1] - 2026-11-25
+
+### Fixed
+
+- Ensure empty Host submissions are rejected and the localized placeholder is restored after Reset and Stop
+
+## [1.16.0] - 2026-11-25
+
+### Added
+
+- `1` host shortcut and localized in-Entry Host placeholder
+- `host_placeholder` translations in English and Traditional Chinese
+
+### Changed
+
+- Host now starts empty and Reset restores the empty field with its placeholder instead of `SmartPlay`
+
+## [1.15.0] - 2026-11-25
+
+### Added
+
+- Rule-based assessment engine with strengths, weaknesses, and suggestions
+- Localized live verdict on the main window and Assessment section in reports
+- Boundary and integration tests for assessment thresholds and rendering
+
+### Changed
+
+- Updated `TEST_REPORT.md` with v1.15.0 QA sign-off, full-suite results, and a real-network verdict
+
+## [1.14.0] - 2026-11-25
+
+### Added
+
+- `chart.py` time-window helpers and tests for timestamp mapping, clipping, and fixed ticks
+
+### Changed
+
+- Chart X axis now scrolls through a fixed 60-second time-proportional window with 15-second ticks and a mid-time Average label
+
+## [1.13.0] - 2026-11-25
+
+### Added
+
+- Local Network section in reports with gateway, router identity, gateway RTT summary, and per-hop traceroute
+- Background traceroute capture for timed recordings and gateway RTT aggregation
+
+### Changed
+
+- `report.build_report()` now accepts an optional `lan` diagnostics mapping
+- Updated `TEST_REPORT.md` with v1.13.0 LAN diagnostics sign-off results
+
+## [1.12.0] - 2026-11-25
+
+### Added
+
+- Local Network panel showing default gateway, best-effort router identity, and gateway RTT
+- One-shot background gateway/router discovery and 10-second gateway RTT probes in the existing worker
+- Localized panel formatters and focused tests
+
+## [1.11.0] - 2026-11-25
+
+### Added
+
+- `lan_diag.py` gateway discovery, gateway ping, best-effort SSDP/HTTP router identification, traceroute parsing, and tests
+
+## [1.10.0] - 2026-11-25
+
+### Added
+
+- Three Start modes: one-minute recording, two-minute recording, and manual monitoring
+- Main-thread automatic stopping for timed recordings and a localized report window with copy support
+- `report.py` mode/report helpers and focused tests
+
+### Changed
+
+- Updated `TEST_REPORT.md` with v1.10.0 QA sign-off results
+
+## [1.9.0] - 2026-11-25
+
+### Added
+
+- X-axis with time scale derived from sample timestamps
+
+### Changed
+
+- Chart buffer now stores a monotonic timestamp per sample
+- Updated `TEST_REPORT.md` with v1.9.0 X-axis validation results
+
+## [1.8.0] - 2026-11-25
+
+### Added
+
+- Centre Average value label above the red curve
+- Per-point Latest value labels on the green curve
+- `chart.py` `center_sample_index()` and `label_stride()` helpers with tests
+
+### Changed
+
+- Updated `TEST_REPORT.md` with v1.8.0 automated results and chart-annotation QA checks
+
+## [1.7.1] - 2026-11-25
+
+### Fixed
+
+- Transient NTP failures no longer surface a raw error string
+
+### Added
+
+- Consecutive-failure NTP state machine, retry backoff, and three status translations
+
+## [1.7.0] - 2026-11-25
+
+### Added
+
+- Live dual-curve latency chart (Average red, Latest green) with a dynamic ±4 ms Y-axis
+- Tk-free chart helpers and tests, plus three chart translation keys
+
+## [1.6.1] - 2026-11-25
+
+### Changed
+
+- Interval minimum raised to 2 seconds
+
+### Fixed
+
+- Reset now also restores the Host field to its default when monitoring is stopped
+
+## [1.6.0] - 2026-11-25
+
+### Added
+
+- `SmartPlay` host alias with `resolve_host()` and an editable host field
+
+### Changed
+
+- App title renamed to “Network Latency Monitor” (en) / “網絡延遲監測器” (zh_HK)
+
+## [1.5.1] - 2026-11-25
+
+### Fixed
+
+- HKO Time display now pauses on Stop and resumes on Start instead of ticking continuously
+- NTP-sync age no longer updates while stopped
+
+## [1.5.0] - 2026-11-25
+
+### Added
+
+- Live HKO clock via monotonic interpolation and stale-sync detection
+
+### Changed
+
+- “Last update” now reports the last NTP sync event rather than a frozen timestamp
+
+## [1.4.0] - 2026-11-25
+
+### Added
+
+- Localized developer name (`Tin 7 Development Team` / `田七開發小組`)
+
+### Changed
+
+- Subtitle now follows the language toggle
+- HKO Time display advances between 30-second NTP synchronizations
+
+## [1.3.1] - 2026-11-25
+
+### Changed
+
+- “Last update” and HKO Time displays use millisecond precision
+
+## [1.3.0] - 2026-11-25
+
+### Added
+
+- Version/developer subtitle, `version.py` single source of truth, and `test_version.py` drift checks
+- Consolidated v1.3.0 final test report
+
+### Changed
+
+- Increased the main window height so the HKO update status remains visible in Traditional Chinese
+
+## [1.2.1] - 2026-11-25
+
+### Changed
+
+- Language toggle button restyled to compact size
+
+## [1.2.0] - 2026-11-25
+
+### Added
+
+- Help button, bilingual HelpDialog, and help content keys
+- Consolidated v1.2.0 final test report
+
+### Changed
+
+- `retranslate_ui()` now also refreshes an open Help window
+
+## [1.1.0] - 2026-11-25
+
+### Added
+
+- i18n module, Traditional Chinese translations, and top-right language toggle
+
+### Changed
+
+- app.py strings routed through i18n.t()
+
+## [1.0.0] - 2026-11-25
+
+### Added
+
+- packaging scripts and README; first stable personal release
+- TEST_REPORT.md
+
+## [0.4.0] - 2026-11-25
+
+### Added
+
+- validation, reset, and worker error propagation
+
+### Fixed
+
+- stats reset when restarting monitoring
+
+## [0.3.0] - 2026-11-25
+
+### Added
+
+- tkinter UI, worker thread, queue-based updates
+
+## [0.2.0] - 2026-11-25
+
+### Added
+
+- monitor functions and unit tests
+
+## [0.1.0] - 2026-11-25
+
+### Added
+
+- project scaffold and documentation skeleton

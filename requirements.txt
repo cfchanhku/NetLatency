@@ -1,0 +1,3 @@
+ntplib
+pyinstaller
+pytest

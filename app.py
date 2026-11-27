@@ -1,0 +1,2129 @@
+"""Tkinter desktop interface for the SmartPlay latency monitor."""
+
+from __future__ import annotations
+
+from collections.abc import Callable
+from datetime import datetime, timedelta, timezone
+import queue
+import sys
+import threading
+import time
+import tkinter as tk
+import tkinter.font as tkfont
+from tkinter import ttk
+
+import chart
+from chart import RingBuffer, map_y, y_bounds
+import advice
+import i18n
+import lan_diag
+import monitor
+import pulse
+import report
+from monitor import (
+    DEFAULT_PORT,
+    HOST_SHORTCUTS,
+    format_timestamp_ms,
+    hko_now,
+    measure_tcp_latency,
+    resolve_host,
+    validate_interval,
+)
+from version import __version__
+
+PULSE_ON_COLOR = "#c62828"
+PULSE_OFF_COLOR = "#444444"
+PIP_DEFAULT_COLOR = "#999999"
+PIP_ACTIVE_COLOR = "#00a000"
+HOST_ACTIVE_COLOR = "#FFF3B0"
+HOST_IDLE_COLOR = "#FFFFFF"
+
+
+def format_gateway_line(
+    gateway: str | None,
+    router_info: dict[str, str | None] | None,
+    translate: Callable[[str], str],
+) -> str:
+    """Format the Local Network gateway row from cached, localized values."""
+    label = translate("lan_gateway")
+    if not gateway:
+        return f"{label}: {translate('lan_unknown')}"
+
+    identity = []
+    if router_info is not None:
+        for key in ("manufacturer", "model"):
+            value = router_info.get(key)
+            if isinstance(value, str) and value.strip():
+                identity.append(value.strip())
+        if not identity:
+            friendly_name = router_info.get("friendly_name")
+            if isinstance(friendly_name, str) and friendly_name.strip():
+                identity.append(friendly_name.strip())
+    model_text = " ".join(identity) or translate("lan_router_unknown")
+    return f"{label}: {gateway} · {model_text}"
+
+
+def format_gateway_rtt_line(
+    rtt: dict[str, object] | None,
+    translate: Callable[[str], str],
+) -> str:
+    """Format the gateway RTT row, showing localized no-data state if needed."""
+    label = translate("lan_gateway_rtt")
+    if rtt is None:
+        return f"{label}: {translate('lan_no_data')}"
+    count = rtt.get("count")
+    minimum = rtt.get("min")
+    average = rtt.get("avg")
+    maximum = rtt.get("max")
+    loss_pct = rtt.get("loss_pct")
+    if (
+        not isinstance(count, (int, float))
+        or count <= 0
+        or not all(
+            isinstance(value, (int, float))
+            for value in (minimum, average, maximum, loss_pct)
+        )
+    ):
+        return f"{label}: {translate('lan_no_data')}"
+
+    minimum_value = float(minimum)
+    average_value = float(average)
+    maximum_value = float(maximum)
+    loss_value = float(loss_pct)
+    return (
+        f"{label}: {average_value:.2f} ms "
+        f"({translate('metric_minimum').lower()} {minimum_value:.2f} / "
+        f"{translate('metric_maximum').lower()} {maximum_value:.2f}, "
+        f"{translate('metric_loss_rate').lower()} {loss_value:.1f}%)"
+    )
+
+
+class LatencyApp:
+    """Display TCP latency and Hong Kong Observatory time."""
+
+    def __init__(self) -> None:
+        self.root = tk.Tk()
+        self.root.title("")
+        self.root.geometry("480x640")
+        self.root.resizable(True, True)
+        self.root.minsize(480, 640)
+        self.root.configure(background="#f0f0f0")
+        style = ttk.Style(self.root)
+        if "clam" in style.theme_names():
+            style.theme_use("clam")
+        style.configure("TFrame", background="#f0f0f0")
+        style.configure(
+            "TLabel", background="#f0f0f0", foreground="#202020"
+        )
+        style.configure(
+            "TLabelframe", background="#f0f0f0", foreground="#202020"
+        )
+        style.configure(
+            "TLabelframe.Label",
+            background="#f0f0f0",
+            foreground="#202020",
+        )
+        for widget_class in ("TEntry", "TCombobox"):
+            style.configure(
+                f"HostActive.{widget_class}",
+                fieldbackground=HOST_ACTIVE_COLOR,
+            )
+            style.configure(
+                f"HostIdle.{widget_class}",
+                fieldbackground=HOST_IDLE_COLOR,
+            )
+
+        self._results: queue.Queue[dict[str, object]] = queue.Queue()
+        self._running = threading.Event()
+        self._stop_event = threading.Event()
+        self._stop_event.set()
+        self._worker_thread: threading.Thread | None = None
+        self._stopping = False
+        self._gateway_ip: str | None = None
+        self._router_info: dict[str, str | None] | None = None
+        self._gateway_rtt: dict[str, object] | None = None
+        self._gateway_rtt_samples: list[dict] = []
+        self._gateway_rtt_samples_lock = threading.Lock()
+        self._gateway_discovery_thread: threading.Thread | None = None
+        self._gateway_discovery_pending = False
+        self._flash_job: str | None = None
+        self._pips_job: str | None = None
+        self._flash_on = True
+        self._pip_step = 0
+        self._assessment_rating: str | None = None
+        self._assessment_weakness_count = 0
+        self._traceroute_result: dict[str, object] = {
+            "target": "",
+            "status": "not_run",
+            "hops": [],
+        }
+        self._traceroute_generation = 0
+        self._traceroute_lock = threading.Lock()
+        self._traceroute_thread: threading.Thread | None = None
+
+        self.mode_var = tk.StringVar(value=report.MODE_1MIN)
+        self._mode_buttons: dict[str, ttk.Radiobutton] = {}
+        self._mode_label_keys = {
+            report.MODE_1MIN: "mode_1min",
+            report.MODE_2MIN: "mode_2min",
+            report.MODE_MANUAL: "mode_manual",
+        }
+        self._record_samples: list[dict[str, object]] = []
+        self._record_started: float | None = None
+        self._recording_active = False
+        self._record_mode = report.MODE_MANUAL
+        self._record_host = ""
+        self._record_interval = 2
+        self._record_requested_duration: float | None = None
+        self._auto_stop_job: str | None = None
+        self._run_ntp_successes = 0
+        self._run_ntp_failures = 0
+        self._report_meta: dict[str, object] | None = None
+        self._report_samples: list[dict[str, object]] = []
+        self._report_lan: dict | None = None
+        self._report_win: ReportWindow | None = None
+
+        self._total = 0
+        self._success_count = 0
+        self._stats_generation = 0
+        self._latest: float | None = None
+        self._latency_sum = 0.0
+        self._minimum: float | None = None
+        self._maximum: float | None = None
+        self.chart_buffer: RingBuffer[
+            tuple[float | None, float | None, float]
+        ] = RingBuffer(capacity=120)
+        self._chart_resize_job: str | None = None
+
+        self._host_var = tk.StringVar(value="")
+        self._shortcut_job: str | None = None
+        self._interval_var = tk.StringVar(value="2")
+        self._time_value_var = tk.StringVar(
+            value=i18n.t("hko_sync_pending")
+        )
+        self._gateway_line_var = tk.StringVar(value="")
+        self._gateway_rtt_line_var = tk.StringVar(value="")
+        self._verdict_var = tk.StringVar(value=i18n.t("verdict_pending"))
+        self._hko_offset: float | None = None
+        self._ntp_consecutive_failures = 0
+        self._last_ntp_success_monotonic: float | None = None
+        self._last_ntp_success_display: str | None = None
+        self._ntp_last_error: str | None = None
+        self._hko_tick_job: str | None = None
+        self._status_var = tk.StringVar(value="")
+        self._status_key = "status_ready"
+        self._status_args: dict[str, object] = {}
+        self._metric_vars: dict[str, tk.StringVar] = {}
+        self.metric_labels: dict[str, ttk.Label] = {}
+        self._metric_label_keys: dict[str, str] = {}
+        self.metric_value_labels: dict[str, ttk.Label] = {}
+        self._help_win: tk.Toplevel | None = None
+        self._help_text: tk.Text | None = None
+        self._help_close_button: ttk.Button | None = None
+        self._empty_host_dialog: tk.Toplevel | None = None
+        self._host_highlight_frame: tk.Frame | None = None
+
+        self._build_widgets()
+        self.root.protocol("WM_DELETE_WINDOW", self._on_close)
+        self.root.after(200, self._poll_queue)
+        self.root.after(100, self._start_gateway_discovery)
+        self.retranslate_ui()
+
+    def _build_widgets(self) -> None:
+        content = ttk.Frame(self.root, padding=12)
+        content.pack(fill="both", expand=True)
+
+        header = ttk.Frame(content)
+        header.pack(fill="x", pady=(0, 10))
+        self.lang_button = ttk.Button(
+            header,
+            text="",
+            style="Compact.TButton",
+            command=self._toggle_language,
+        )
+        self.lang_button.pack(side="right")
+        title_area = ttk.Frame(header)
+        title_area.pack(side="left", fill="x", expand=True)
+        self.title_label = ttk.Label(title_area, text="")
+        self.title_label.pack(anchor="w")
+        self.subtitle_label = ttk.Label(
+            title_area,
+            text=f"v{__version__} · {i18n.t('developer_name')}",
+            foreground="#666666",
+        )
+        self.subtitle_label.pack(anchor="w")
+
+        mode_row = ttk.Frame(content)
+        mode_row.pack(fill="x", pady=(0, 8))
+        for mode in self._mode_label_keys:
+            button = ttk.Radiobutton(
+                mode_row,
+                text="",
+                variable=self.mode_var,
+                value=mode,
+            )
+            button.pack(side="left", padx=(0, 10))
+            self._mode_buttons[mode] = button
+
+        controls = ttk.Frame(content)
+        controls.pack(fill="x", pady=(0, 10))
+        controls.columnconfigure(1, weight=1)
+        self.host_label = ttk.Label(controls, text="")
+        self.host_label.grid(row=0, column=0, sticky="w")
+        self._host_highlight_frame = tk.Frame(
+            controls,
+            padx=2,
+            pady=2,
+            background=HOST_IDLE_COLOR,
+        )
+        self._host_highlight_frame.grid(
+            row=0, column=1, sticky="ew", padx=(4, 8)
+        )
+        self._host_entry = ttk.Combobox(
+            self._host_highlight_frame,
+            textvariable=self._host_var,
+            values=tuple(HOST_SHORTCUTS),
+            state="normal",
+            takefocus=True,
+            style="HostIdle.TCombobox",
+        )
+        self._host_entry.pack(fill="x")
+        self._host_entry.bind(
+            "<FocusIn>",
+            lambda _event: self._set_host_active(True),
+        )
+        self._host_entry.bind("<FocusOut>", self._on_host_focus_out)
+        self._host_entry.bind("<Button-1>", self._focus_host_entry)
+        self._host_entry.bind("<KeyRelease>", self._on_host_key_release)
+        self._host_entry.bind("<Return>", self._on_host_enter)
+        self._host_entry.bind("<KP_Enter>", self._on_host_enter)
+        self.interval_label = ttk.Label(controls, text="")
+        self.interval_label.grid(row=0, column=2, sticky="w")
+        self._interval_spinbox = ttk.Spinbox(
+            controls,
+            from_=2,
+            to=10,
+            increment=1,
+            width=3,
+            textvariable=self._interval_var,
+        )
+        self._interval_spinbox.grid(
+            row=0, column=3, sticky="ew", padx=(4, 8)
+        )
+
+        button_row = ttk.Frame(content)
+        button_row.pack(fill="x", pady=(0, 10))
+        button_row.columnconfigure(1, weight=1)
+        self.reset_button = ttk.Button(
+            button_row, text="", command=self._reset
+        )
+        self.reset_button.grid(row=0, column=0, padx=(0, 8), sticky="ew")
+        self.start_button = ttk.Button(
+            button_row,
+            text="",
+            command=self._toggle_monitoring,
+        )
+        self.start_button.grid(row=0, column=1, sticky="ew")
+
+        self.metrics_frame = ttk.LabelFrame(content, text="", padding=8)
+        self.metrics_frame.pack(fill="x", pady=(0, 10))
+        metrics_header = ttk.Frame(self.metrics_frame)
+        metrics_header.grid(
+            row=0, column=0, columnspan=2, sticky="ew", pady=(0, 4)
+        )
+        self.metrics_heading_label = ttk.Label(
+            metrics_header, text="", style="TLabelframe.Label"
+        )
+        self.metrics_heading_label.pack(side="left")
+        self._pip_font = tkfont.Font(
+            root=self.root,
+            family=self._ui_font_family(),
+            size=14,
+            weight="bold",
+        )
+        pip_canvas_width = 150
+        pip_canvas_height = 24
+        pip_gap = 8
+        pip_width = self._pip_font.measure("-")
+        pip_group_width = pulse.PIP_COUNT * pip_width + (
+            pulse.PIP_COUNT - 1
+        ) * pip_gap
+        pip_first_x = (pip_canvas_width - pip_group_width) / 2 + (
+            pip_width / 2
+        )
+        self._pips_canvas = tk.Canvas(
+            metrics_header,
+            width=pip_canvas_width,
+            height=pip_canvas_height,
+            background="#f0f0f0",
+            borderwidth=0,
+            highlightthickness=0,
+        )
+        self._pips_canvas.pack(side="right")
+        for index in range(pulse.PIP_COUNT):
+            self._pips_canvas.create_text(
+                pip_first_x + index * (pip_width + pip_gap),
+                pip_canvas_height / 2,
+                text="-",
+                fill=PIP_DEFAULT_COLOR,
+                font=self._pip_font,
+                tags=(f"pip{index}",),
+            )
+        metric_names = (
+            ("metric_latest", "latest"),
+            ("metric_average", "average"),
+            ("metric_minimum", "minimum"),
+            ("metric_maximum", "maximum"),
+            ("metric_loss_rate", "loss"),
+            ("metric_probes", "probes"),
+        )
+        for index, (label_key, key) in enumerate(metric_names):
+            row, column = divmod(index, 2)
+            row += 1
+            cell = ttk.Frame(self.metrics_frame)
+            cell.grid(row=row, column=column, sticky="w", padx=4, pady=3)
+            label_widget = ttk.Label(cell, text="")
+            label_widget.pack(side="left")
+            self.metric_labels[key] = label_widget
+            self._metric_label_keys[key] = label_key
+            value = tk.StringVar(value=self._initial_metric_value(key))
+            self._metric_vars[key] = value
+            value_widget = ttk.Label(
+                cell,
+                textvariable=value,
+                width=13,
+                style="PulseOn.TLabel" if key == "average" else "TLabel",
+            )
+            if key == "average":
+                value_widget.configure(font=self._ui_font(10, "bold"))
+            value_widget.pack(side="left", padx=(4, 0))
+            self.metric_value_labels[key] = value_widget
+        self.metrics_frame.columnconfigure(0, weight=1)
+        self.metrics_frame.columnconfigure(1, weight=1)
+
+        time_panel = ttk.Frame(content)
+        time_panel.pack(anchor="w", pady=(0, 8))
+        self.time_prefix_label = ttk.Label(time_panel, text="")
+        self.time_prefix_label.pack(side="left")
+        self.time_value_label = ttk.Label(
+            time_panel, textvariable=self._time_value_var
+        )
+        self.time_value_label.pack(side="left", padx=(4, 0))
+
+        self.lan_frame = ttk.LabelFrame(content, text="", padding=(8, 3))
+        self.lan_frame.pack(fill="x", pady=(0, 8))
+        self.lan_frame.columnconfigure(0, weight=1)
+        self.gateway_line_label = ttk.Label(
+            self.lan_frame,
+            textvariable=self._gateway_line_var,
+            anchor="w",
+            font=self._ui_font(9),
+        )
+        self.gateway_line_label.grid(row=0, column=0, sticky="w")
+        self.gateway_rtt_line_label = ttk.Label(
+            self.lan_frame,
+            textvariable=self._gateway_rtt_line_var,
+            anchor="w",
+            style="PulseOn.TLabel",
+            font=self._ui_font(9, "bold"),
+        )
+        self.gateway_rtt_line_label.grid(row=1, column=0, sticky="w")
+        self.verdict_label = ttk.Label(
+            content,
+            textvariable=self._verdict_var,
+            anchor="w",
+            font=self._ui_font(9),
+            foreground="#666666",
+        )
+        self.verdict_label.pack(anchor="w", pady=(0, 8))
+
+        self.chart_canvas = tk.Canvas(
+            content,
+            background="white",
+            highlightthickness=1,
+            highlightbackground="#cccccc",
+            height=120,
+        )
+        self.chart_canvas.pack(fill="both", expand=True, pady=(0, 8))
+        self.chart_canvas.bind("<Configure>", self._schedule_chart_redraw)
+
+        footer = ttk.Frame(content)
+        footer.pack(fill="x", pady=(0, 4))
+        self.help_button = ttk.Button(
+            footer,
+            text="",
+            width=6,
+            style="Small.TButton",
+            command=self._open_help,
+        )
+        self.help_button.pack(side="right")
+        self.status_label = ttk.Label(
+            content,
+            textvariable=self._status_var,
+            relief="sunken",
+            anchor="w",
+            padding=(4, 2),
+        )
+        self.status_label.pack(side="bottom", fill="x")
+
+    def _ui_font_family(self, prefer_cjk: bool = False) -> str:
+        if prefer_cjk or i18n.get_language() == "zh_HK":
+            try:
+                available = set(tkfont.families(self.root))
+            except tk.TclError:
+                available = set()
+            for candidate in (
+                "PingFang HK",
+                "Heiti TC",
+                "Microsoft JhengHei",
+            ):
+                if candidate in available:
+                    return candidate
+        return "TkDefaultFont"
+
+    def _ui_font(
+        self, size: int = 10, weight: str = "normal"
+    ) -> tuple[str, int, str]:
+        return self._ui_font_family(), size, weight
+
+    def _apply_ui_fonts(self) -> None:
+        style = ttk.Style(self.root)
+        font = self._ui_font()
+        for style_name in (
+            "TLabel",
+            "TButton",
+            "TLabelframe.Label",
+            "TEntry",
+            "TSpinbox",
+        ):
+            style.configure(style_name, font=font)
+        style.configure(
+            "Small.TButton", font=self._ui_font(9), padding=(6, 2)
+        )
+        style.configure(
+            "Compact.TButton", font=self._ui_font(9), padding=(4, 1)
+        )
+        style.configure("PulseOn.TLabel", foreground=PULSE_ON_COLOR)
+        style.configure("PulseOff.TLabel", foreground=PULSE_OFF_COLOR)
+        self.title_label.configure(font=self._ui_font(14, "bold"))
+        self.subtitle_label.configure(
+            font=(self._ui_font_family(prefer_cjk=True), 9),
+            foreground="#666666",
+        )
+        self.verdict_label.configure(font=self._ui_font(9))
+        self.metric_value_labels["average"].configure(
+            font=self._ui_font(10, "bold")
+        )
+        self.gateway_rtt_line_label.configure(
+            font=self._ui_font(9, "bold")
+        )
+
+    def _apply_flash_style(self) -> None:
+        style = "PulseOn.TLabel" if self._flash_on else "PulseOff.TLabel"
+        self.metric_value_labels["average"].configure(style=style)
+        self.gateway_rtt_line_label.configure(style=style)
+
+    def _start_animations(self) -> None:
+        if not self._running.is_set():
+            return
+        if self._flash_job is None:
+            self._flash_on = True
+            self._apply_flash_style()
+            self._flash_job = self.root.after(
+                pulse.FLASH_MS, self._flash_tick
+            )
+        if self._pips_job is None:
+            self._pip_step = 0
+            self._pip_tick()
+
+    def _flash_tick(self) -> None:
+        self._flash_job = None
+        if not self._running.is_set():
+            self._flash_on = True
+            self._apply_flash_style()
+            return
+        self._flash_on = pulse.next_flash_state(self._flash_on)
+        self._apply_flash_style()
+        if self._running.is_set():
+            self._flash_job = self.root.after(
+                pulse.FLASH_MS, self._flash_tick
+            )
+
+    def _pip_tick(self) -> None:
+        self._pips_job = None
+        if not self._running.is_set():
+            self._pip_step = 0
+            self._reset_pips()
+            return
+        states = pulse.pip_states(self._pip_step)
+        for index, active in enumerate(states):
+            self._pips_canvas.itemconfig(
+                f"pip{index}",
+                fill=PIP_ACTIVE_COLOR if active else PIP_DEFAULT_COLOR,
+            )
+        self._pip_step += 1
+        if self._running.is_set():
+            self._pips_job = self.root.after(
+                pulse.PIP_STEP_MS, self._pip_tick
+            )
+
+    def _reset_pips(self) -> None:
+        for index in range(pulse.PIP_COUNT):
+            self._pips_canvas.itemconfig(
+                f"pip{index}", fill=PIP_DEFAULT_COLOR
+            )
+
+    def _cancel_animations(self) -> None:
+        if self._flash_job is not None:
+            # A surviving callback could fire into a destroyed label.
+            self.root.after_cancel(self._flash_job)
+            self._flash_job = None
+        if self._pips_job is not None:
+            # A surviving callback could fire into a destroyed canvas.
+            self.root.after_cancel(self._pips_job)
+            self._pips_job = None
+        self._flash_on = True
+        self._apply_flash_style()
+        self._pip_step = 0
+        self._reset_pips()
+
+    def retranslate_ui(self) -> None:
+        """Refresh translated widget text without replacing metric values."""
+        self.root.title(i18n.t("app_title"))
+        self.title_label.configure(text=i18n.t("app_title"))
+        self.subtitle_label.configure(
+            text=f"v{__version__} · {i18n.t('developer_name')}"
+        )
+        self.host_label.configure(text=i18n.t("host_label"))
+        self.interval_label.configure(text=i18n.t("interval_label"))
+        for mode, button in self._mode_buttons.items():
+            button.configure(text=i18n.t(self._mode_label_keys[mode]))
+        self.lan_frame.configure(text=i18n.t("lan_panel_title"))
+        self._refresh_local_network_panel()
+        self._render_assessment()
+        self.reset_button.configure(text=i18n.t("reset_button"))
+        self.help_button.configure(text=i18n.t("help"))
+        self.lang_button.configure(
+            text=i18n.t(
+                "lang_btn_to_zh"
+                if i18n.get_language() == "en"
+                else "lang_btn_to_en"
+            )
+        )
+        self.metrics_heading_label.configure(text=i18n.t("metrics_title"))
+        for key, label in self.metric_labels.items():
+            label.configure(text=i18n.t(self._metric_label_keys[key]))
+        self.time_prefix_label.configure(text=i18n.t("hko_time_prefix"))
+        if self._status_key == "ntp_status":
+            self._render_ntp_status()
+        else:
+            self._render_status()
+
+        if self._stopping:
+            button_key = "stopping_button"
+        elif self._running.is_set():
+            button_key = "stop_button"
+        else:
+            button_key = "start_button"
+        self.start_button.configure(text=i18n.t(button_key))
+        self._refresh_open_help()
+        if self._report_win is not None:
+            self._report_win.retranslate()
+        self._apply_ui_fonts()
+        self._redraw_chart()
+
+    def _toggle_language(self) -> None:
+        new_language = "zh_HK" if i18n.get_language() == "en" else "en"
+        i18n.set_language(new_language)
+        self.retranslate_ui()
+
+    def _focus_host_entry(self, _event: object = None) -> None:
+        self._host_entry.focus_set()
+
+    def _set_host_active(self, active: bool) -> None:
+        color = HOST_ACTIVE_COLOR if active else HOST_IDLE_COLOR
+        widget_class = self._host_entry.winfo_class()
+        if widget_class in ("TEntry", "TCombobox"):
+            style_state = "Active" if active else "Idle"
+            self._host_entry.configure(
+                style=f"Host{style_state}.{widget_class}"
+            )
+            if self._host_highlight_frame is not None:
+                self._host_highlight_frame.configure(background=color)
+        elif widget_class == "Entry":
+            self._host_entry.configure(
+                background=color,
+                highlightthickness=2,
+                highlightbackground=color,
+                highlightcolor=color,
+            )
+        else:
+            raise TypeError(
+                f"Unsupported Host widget class: {widget_class}"
+            )
+
+    def _on_host_focus_out(self, _event: object = None) -> None:
+        # Keep the active color: disabling the Host on Start triggers FocusOut.
+        self._cancel_shortcut_job()
+        self._maybe_expand_shortcut()
+
+    def _on_host_key_release(self, _event: object = None) -> None:
+        self._cancel_shortcut_job()
+        self._shortcut_job = self.root.after(
+            400, self._maybe_expand_shortcut
+        )
+
+    def _on_host_enter(self, _event: object = None) -> None:
+        self._cancel_shortcut_job()
+        self._maybe_expand_shortcut()
+
+    def _cancel_shortcut_job(self) -> None:
+        job_id = self._shortcut_job
+        self._shortcut_job = None
+        if job_id is not None:
+            self.root.after_cancel(job_id)
+
+    def _maybe_expand_shortcut(self) -> None:
+        self._shortcut_job = None
+        if self._host_var.get().strip() == "1":
+            self._host_var.set("SmartPlay")
+            self._host_entry.icursor("end")
+
+    def _refresh_local_network_panel(self) -> None:
+        self._gateway_line_var.set(
+            format_gateway_line(
+                self._gateway_ip,
+                self._router_info,
+                i18n.t,
+            )
+        )
+        self._gateway_rtt_line_var.set(
+            format_gateway_rtt_line(self._gateway_rtt, i18n.t)
+        )
+
+    def _render_assessment(self) -> None:
+        if self._assessment_rating is None:
+            self._verdict_var.set(i18n.t("verdict_pending"))
+            color = "#666666"
+        else:
+            self._verdict_var.set(
+                i18n.t(advice.verdict_key(self._assessment_rating))
+                + (
+                    " "
+                    + i18n.t("verdict_weakness_count").format(
+                        n=self._assessment_weakness_count
+                    )
+                    if self._assessment_weakness_count > 0
+                    else ""
+                )
+            )
+            color = {
+                advice.RATING_GOOD: "#1a7f37",
+                advice.RATING_FAIR: "#9a6700",
+                advice.RATING_POOR: "#c62828",
+                advice.RATING_INSUFFICIENT: "#666666",
+            }.get(self._assessment_rating, "#666666")
+        self.verdict_label.configure(foreground=color)
+
+    def _update_live_assessment(self) -> None:
+        if self._total <= 0:
+            self._assessment_rating = None
+            self._assessment_weakness_count = 0
+            self._render_assessment()
+            return
+
+        average = (
+            self._latency_sum / self._success_count
+            if self._success_count
+            else None
+        )
+        gateway_avg = (
+            self._gateway_rtt.get("avg")
+            if isinstance(self._gateway_rtt, dict)
+            else None
+        )
+        stats = {
+            "avg": average,
+            "min": self._minimum,
+            "max": self._maximum,
+            "loss_pct": (
+                (self._total - self._success_count) / self._total * 100
+            ),
+            "probes_total": self._total,
+            "probes_ok": self._success_count,
+            "ntp_failures": self._ntp_consecutive_failures,
+            "duration_s": None,
+            "gateway_avg": gateway_avg,
+        }
+        with self._traceroute_lock:
+            traceroute = self._traceroute_result
+        assessment = advice.analyse(
+            stats,
+            {
+                "gateway_ip": self._gateway_ip,
+                "traceroute": traceroute,
+            },
+        )
+        self._assessment_rating = assessment["rating"]
+        self._assessment_weakness_count = len(assessment["weaknesses"])
+        self._render_assessment()
+
+    def _tick_hko_clock(self) -> None:
+        self._hko_tick_job = None
+        if not self._running.is_set():
+            return
+        try:
+            if self._hko_offset is None:
+                self._time_value_var.set(i18n.t("hko_sync_pending"))
+            else:
+                self._time_value_var.set(
+                    format_timestamp_ms(hko_now(self._hko_offset))
+                )
+
+            if self._status_key == "ntp_status":
+                self._render_ntp_status()
+        except Exception as exc:
+            error = str(exc) or type(exc).__name__
+            self._set_status("status_worker_error", error=error)
+        finally:
+            if self._running.is_set():
+                self._hko_tick_job = self.root.after(
+                    100, self._tick_hko_clock
+                )
+
+    def _render_ntp_status(self) -> None:
+        age_seconds = (
+            max(
+                0.0,
+                time.monotonic() - self._last_ntp_success_monotonic,
+            )
+            if self._last_ntp_success_monotonic is not None
+            else None
+        )
+        status = monitor.ntp_status(
+            self._ntp_consecutive_failures,
+            self._last_ntp_success_display is not None,
+            age_seconds,
+        )
+        if status == "pending":
+            text = i18n.t("ntp_sync_pending")
+        elif status == "unavailable":
+            text = i18n.t("ntp_unavailable")
+        else:
+            display = self._last_ntp_success_display or ""
+            age = age_seconds if age_seconds is not None else 0.0
+            text = (
+                f"{i18n.t('last_ntp_sync')}: {display} "
+                f"({age:.0f} s)"
+            )
+            if status == "retrying":
+                text += f" · {i18n.t('ntp_retrying')}"
+            elif status == "stale":
+                text += f" · {i18n.t('ntp_stale')}"
+        self._status_key = "ntp_status"
+        self._status_args = {}
+        self._status_var.set(text)
+
+    def _set_status(self, key: str, **values: object) -> None:
+        self._status_key = key
+        self._status_args = values
+        self._render_status()
+
+    def _render_status(self) -> None:
+        values = self._status_args.copy()
+        suffix_key = values.pop("suffix_key", None)
+        if isinstance(suffix_key, str):
+            values["suffix"] = i18n.t(suffix_key)
+        self._status_var.set(
+            i18n.t(self._status_key).format(**values)
+        )
+
+    def _schedule_chart_redraw(
+        self, _event: tk.Event | None = None
+    ) -> None:
+        if self._chart_resize_job is not None:
+            self.root.after_cancel(self._chart_resize_job)
+        self._chart_resize_job = self.root.after(
+            50, self._redraw_chart_after_resize
+        )
+
+    def _redraw_chart_after_resize(self) -> None:
+        self._chart_resize_job = None
+        self._redraw_chart()
+
+    def _redraw_chart(self) -> None:
+        canvas = self.chart_canvas
+        canvas.delete("all")
+        width = max(1, canvas.winfo_width())
+        height = max(1, canvas.winfo_height())
+        buffered_samples = list(self.chart_buffer.items())
+        t_max = time.monotonic()
+        t_min, t_max = chart.time_window(t_max, chart.WINDOW_S)
+        in_window_samples = [
+            sample
+            for sample in buffered_samples
+            if t_min <= sample[2] <= t_max
+        ]
+        current_average = (
+            self._latency_sum / self._success_count
+            if self._success_count
+            else None
+        )
+        bounds = y_bounds(current_average)
+        if not in_window_samples or current_average is None or bounds is None:
+            canvas.create_text(
+                width / 2,
+                height / 2,
+                text=i18n.t("chart_no_data"),
+                fill="#777777",
+                font=self._ui_font(9),
+            )
+            return
+
+        samples = chart.select_window_samples(
+            buffered_samples, t_min, t_max
+        )
+        assert current_average is not None
+        y_min, y_max = bounds
+        left = 34.0
+        right = max(left + 1, width - 8.0)
+        top = 24.0
+        bottom = max(top + 1, height - 20.0)
+        x_positions = []
+        for _, _, timestamp in samples:
+            x = chart.map_x_time(timestamp, t_min, t_max, left, right)
+            if x is None:
+                x = left if timestamp < t_min else right
+            clipped_x = chart.clip_x(x, left, right)
+            if clipped_x is not None:
+                x_positions.append(clipped_x)
+
+        average_y = map_y(current_average, y_min, y_max, top, bottom)
+        canvas.create_line(
+            left,
+            average_y,
+            right,
+            average_y,
+            fill="#e6e6e6",
+            width=1,
+        )
+        label_font = self._ui_font(8)
+
+        latest_values = [latest for latest, _, _ in samples]
+        average_values = [average for _, average, _ in samples]
+        self._draw_chart_series(
+            latest_values,
+            x_positions,
+            y_min,
+            y_max,
+            top,
+            bottom,
+            "#2ca02c",
+        )
+        self._draw_latest_chart_labels(
+            in_window_samples,
+            t_min,
+            t_max,
+            y_min,
+            y_max,
+            left,
+            right,
+            top,
+            bottom,
+        )
+        self._draw_chart_series(
+            average_values,
+            x_positions,
+            y_min,
+            y_max,
+            top,
+            bottom,
+            "#d62728",
+        )
+        self._draw_chart_legend(width, label_font)
+        self._draw_average_chart_label(
+            in_window_samples,
+            t_min,
+            t_max,
+            y_min,
+            y_max,
+            left,
+            right,
+            top,
+            bottom,
+        )
+        ticks = chart.time_axis_ticks(t_min, t_max, 15.0)
+        axis_label_bounds = self._draw_chart_x_axis(
+            ticks, t_min, t_max, left, right, bottom, width, height
+        )
+
+        canvas.create_text(
+            left - 4,
+            top,
+            text=f"{y_max:.1f}",
+            anchor="e",
+            fill="#777777",
+            font=label_font,
+        )
+        min_label = canvas.create_text(
+            left - 4,
+            bottom,
+            text=f"{y_min:.1f}",
+            anchor="e",
+            fill="#777777",
+            font=label_font,
+        )
+        min_bounds = canvas.bbox(min_label)
+        if min_bounds is not None and any(
+            not (
+                min_bounds[2] < tick_bounds[0]
+                or tick_bounds[2] < min_bounds[0]
+                or min_bounds[3] < tick_bounds[1]
+                or tick_bounds[3] < min_bounds[1]
+            )
+            for tick_bounds in axis_label_bounds
+        ):
+            canvas.delete(min_label)
+
+    def _draw_chart_x_axis(
+        self,
+        ticks: list[float],
+        t_min: float,
+        t_max: float,
+        left: float,
+        right: float,
+        bottom: float,
+        canvas_width: int,
+        canvas_height: int,
+    ) -> list[tuple[int, int, int, int]]:
+        canvas = self.chart_canvas
+        canvas.create_line(
+            left, bottom, right, bottom, fill="#888888", width=1
+        )
+        label_items: list[tuple[int, tuple[int, int, int, int]]] = []
+        font = (self._ui_font_family(), 7)
+        for index, timestamp in enumerate(ticks):
+            x = chart.map_x_time(timestamp, t_min, t_max, left, right)
+            if x is None:
+                continue
+            canvas.create_line(
+                x, bottom, x, bottom + 3, fill="#888888", width=1
+            )
+            label = chart.format_tick_offset(timestamp, t_max)
+            text_id = canvas.create_text(
+                x,
+                bottom + 4,
+                text=label,
+                anchor="n",
+                fill="#777777",
+                font=font,
+            )
+            bounds = canvas.bbox(text_id)
+            if (
+                bounds is None
+                or bounds[0] < 0
+                or bounds[2] > canvas_width
+                or bounds[1] < 0
+                or bounds[3] > canvas_height
+            ):
+                canvas.delete(text_id)
+                continue
+            collisions = [
+                (item_id, item_bounds)
+                for item_id, item_bounds in label_items
+                if not (
+                    bounds[2] < item_bounds[0]
+                    or item_bounds[2] < bounds[0]
+                    or bounds[3] < item_bounds[1]
+                    or item_bounds[3] < bounds[1]
+                )
+            ]
+            if collisions and index != len(ticks) - 1:
+                canvas.delete(text_id)
+                continue
+            for item_id, item_bounds in collisions:
+                canvas.delete(item_id)
+                label_items.remove((item_id, item_bounds))
+            label_items.append((text_id, bounds))
+        return [bounds for _, bounds in label_items]
+
+    def _draw_average_chart_label(
+        self,
+        samples: list[tuple[float | None, float | None, float]],
+        t_min: float,
+        t_max: float,
+        y_min: float,
+        y_max: float,
+        left: float,
+        right: float,
+        top: float,
+        bottom: float,
+    ) -> None:
+        if not samples:
+            return
+
+        midpoint = t_max - chart.WINDOW_S / 2
+        anchor_index = min(
+            range(len(samples)),
+            key=lambda index: abs(samples[index][2] - midpoint),
+        )
+        values = [average for _, average, _ in samples]
+        found: tuple[int, float] | None = None
+        for distance in range(len(samples)):
+            candidates = (
+                (anchor_index,)
+                if distance == 0
+                else (anchor_index - distance, anchor_index + distance)
+            )
+            for candidate in candidates:
+                if not 0 <= candidate < len(samples):
+                    continue
+                value = values[candidate]
+                if value is not None and y_min <= value <= y_max:
+                    found = candidate, value
+                    break
+            if found is not None:
+                break
+        if found is None:
+            return
+
+        found_index, found_value = found
+        x = chart.map_x_time(
+            samples[found_index][2], t_min, t_max, left, right
+        )
+        if x is None:
+            return
+        if x - left < 24 or right - x < 24:
+            return
+        y = map_y(found_value, y_min, y_max, top, bottom)
+        self._draw_chart_text_within_plot(
+            f'{i18n.t("chart_avg")}: {found_value:.2f}',
+            x,
+            y - 6,
+            anchor="s",
+            fill="#d62728",
+            font=(self._ui_font_family(), 8, "bold"),
+            left=left,
+            right=right,
+            top=top,
+            bottom=bottom,
+        )
+
+    def _draw_latest_chart_labels(
+        self,
+        samples: list[tuple[float | None, float | None, float]],
+        t_min: float,
+        t_max: float,
+        y_min: float,
+        y_max: float,
+        left: float,
+        right: float,
+        top: float,
+        bottom: float,
+    ) -> None:
+        total = len(samples)
+        # Index-based stride approximates spacing when intervals vary mid-run.
+        stride = chart.label_stride(total, right - left, 26.0)
+        font = (self._ui_font_family(), 7)
+        for index in range(0, total, stride):
+            value, _, timestamp = samples[index]
+            if value is None:
+                continue
+            x = chart.map_x_time(timestamp, t_min, t_max, left, right)
+            if x is None:
+                continue
+            if x < left + 12 or x > right - 12:
+                continue
+            y = map_y(value, y_min, y_max, top, bottom)
+            even = index % 2 == 0
+            self._draw_chart_text_within_plot(
+                f"{value:.1f}",
+                x,
+                y - 4 if even else y + 4,
+                anchor="s" if even else "n",
+                fill="#006400",
+                font=font,
+                left=left,
+                right=right,
+                top=top,
+                bottom=bottom,
+            )
+
+    def _draw_chart_text_within_plot(
+        self,
+        text: str,
+        x: float,
+        y: float,
+        *,
+        anchor: str,
+        fill: str,
+        font: tuple[str, int] | tuple[str, int, str],
+        left: float,
+        right: float,
+        top: float,
+        bottom: float,
+    ) -> None:
+        canvas = self.chart_canvas
+        item = canvas.create_text(
+            x, y, text=text, anchor=anchor, fill=fill, font=font
+        )
+        bounds = canvas.bbox(item)
+        if bounds is None or bounds[0] < left or bounds[2] > right:
+            canvas.delete(item)
+            return
+
+        min_y = top + 2
+        max_y = bottom - 2
+        shift_y = 0.0
+        if bounds[1] < min_y:
+            shift_y = min_y - bounds[1]
+        elif bounds[3] > max_y:
+            shift_y = max_y - bounds[3]
+        if (
+            bounds[1] + shift_y < min_y
+            or bounds[3] + shift_y > max_y
+        ):
+            canvas.delete(item)
+            return
+        if shift_y:
+            canvas.move(item, 0, shift_y)
+
+    def _draw_chart_series(
+        self,
+        values: list[float | None],
+        x_positions: list[float],
+        y_min: float,
+        y_max: float,
+        top: float,
+        bottom: float,
+        color: str,
+    ) -> None:
+        points: list[tuple[float, float]] = []
+
+        def draw_segment() -> None:
+            if len(points) == 1:
+                x, y = points[0]
+                self.chart_canvas.create_oval(
+                    x - 2, y - 2, x + 2, y + 2, fill=color, outline=color
+                )
+            elif len(points) > 1:
+                coordinates = [
+                    coordinate
+                    for point in points
+                    for coordinate in point
+                ]
+                self.chart_canvas.create_line(
+                    *coordinates, fill=color, width=2
+                )
+            points.clear()
+
+        for x, value in zip(x_positions, values):
+            if value is None:
+                draw_segment()
+                continue
+            points.append(
+                (
+                    x,
+                    map_y(value, y_min, y_max, top, bottom),
+                )
+            )
+        draw_segment()
+
+    def _draw_chart_legend(
+        self, width: int, font: tuple[str, int, str]
+    ) -> None:
+        for row, key, color in (
+            (9, "chart_avg", "#d62728"),
+            (21, "chart_latest", "#2ca02c"),
+        ):
+            text_id = self.chart_canvas.create_text(
+                width - 8,
+                row,
+                text=i18n.t(key),
+                anchor="e",
+                fill="#555555",
+                font=font,
+            )
+            bounds = self.chart_canvas.bbox(text_id)
+            if bounds is not None:
+                self.chart_canvas.create_line(
+                    max(34, bounds[0] - 18),
+                    row,
+                    bounds[0] - 4,
+                    row,
+                    fill=color,
+                    width=2,
+                )
+
+    def _open_help(self) -> None:
+        if self._help_win is not None:
+            try:
+                if self._help_win.winfo_exists():
+                    self._help_win.lift()
+                    self._help_win.focus_set()
+                    return
+            except tk.TclError:
+                pass
+            self._help_win = None
+            self._help_text = None
+            self._help_close_button = None
+
+        window = tk.Toplevel(self.root)
+        self._help_win = window
+        window.title(i18n.t("help_title"))
+        window.geometry("560x520")
+        window.minsize(480, 380)
+        window.transient(self.root)
+
+        content = ttk.Frame(window, padding=10)
+        content.pack(fill="both", expand=True)
+        content.rowconfigure(0, weight=1)
+        content.columnconfigure(0, weight=1)
+
+        text_widget = tk.Text(
+            content,
+            wrap="word",
+            font=self._ui_font(),
+            padx=8,
+            pady=8,
+        )
+        scrollbar = ttk.Scrollbar(
+            content, orient="vertical", command=text_widget.yview
+        )
+        text_widget.configure(yscrollcommand=scrollbar.set)
+        text_widget.grid(row=0, column=0, sticky="nsew")
+        scrollbar.grid(row=0, column=1, sticky="ns")
+        self._help_text = text_widget
+
+        self._help_close_button = ttk.Button(
+            content, text=i18n.t("help_close"), command=self._close_help
+        )
+        self._help_close_button.grid(
+            row=1, column=0, columnspan=2, sticky="e", pady=(8, 0)
+        )
+        window.protocol("WM_DELETE_WINDOW", self._close_help)
+        self._render_help_text(text_widget)
+
+    def _refresh_open_help(self) -> None:
+        if self._help_win is None:
+            return
+        try:
+            if not self._help_win.winfo_exists():
+                self._help_win = None
+                self._help_text = None
+                self._help_close_button = None
+                return
+        except tk.TclError:
+            self._help_win = None
+            self._help_text = None
+            self._help_close_button = None
+            return
+
+        self._help_win.title(i18n.t("help_title"))
+        if self._help_close_button is not None:
+            self._help_close_button.configure(text=i18n.t("help_close"))
+        if self._help_text is not None:
+            self._render_help_text(self._help_text)
+
+    def _render_help_text(self, text_widget: tk.Text) -> None:
+        sections = (
+            ("help_latest_title", "help_latest_body"),
+            ("help_average_title", "help_average_body"),
+            ("help_min_title", "help_min_body"),
+            ("help_max_title", "help_max_body"),
+            ("help_loss_title", "help_loss_body"),
+            ("help_probes_title", "help_probes_body"),
+            ("help_together_title", "help_together_body"),
+        )
+        family = self._ui_font()[0]
+        text_widget.configure(state="normal", font=self._ui_font())
+        text_widget.tag_configure("h", font=(family, 11, "bold"))
+        text_widget.delete("1.0", "end")
+        for title_key, body_key in sections:
+            text_widget.insert("end", f"{i18n.t(title_key)}\n", "h")
+            text_widget.insert("end", f"{i18n.t(body_key)}\n\n")
+        text_widget.insert(
+            "end", f"{i18n.t('rtt_benchmarks_title')}\n", "h"
+        )
+        for benchmark in report.RTT_BENCHMARKS:
+            text_widget.insert(
+                "end",
+                f"{i18n.t(benchmark['range_key'])} — "
+                f"{i18n.t(benchmark['rating_key'])}: "
+                f"{i18n.t(benchmark['detail_key'])}\n\n",
+            )
+        text_widget.insert(
+            "end",
+            f"{i18n.t('rtt_benchmarks_footer')}\n\n"
+            f"{i18n.t('rtt_benchmarks_hk_note')}\n\n",
+        )
+        text_widget.insert("end", f"{i18n.t('help_caveat_title')}\n", "h")
+        text_widget.insert("end", f"{i18n.t('help_caveat_body')}\n\n")
+        text_widget.configure(state="disabled")
+        text_widget.yview_moveto(0)
+
+    def _close_help(self) -> None:
+        window = self._help_win
+        self._help_win = None
+        self._help_text = None
+        self._help_close_button = None
+        if window is not None:
+            try:
+                if window.winfo_exists():
+                    window.destroy()
+            except tk.TclError:
+                pass
+
+    @staticmethod
+    def _initial_metric_value(key: str) -> str:
+        if key == "probes":
+            return i18n.t("probes_format").format(total=0, success=0)
+        if key == "loss":
+            return i18n.t("loss_placeholder")
+        return i18n.t("latency_placeholder")
+
+    def _toggle_monitoring(self) -> None:
+        if self._running.is_set():
+            self._stop()
+        else:
+            self._start_monitoring()
+
+    def _start_gateway_discovery(self) -> None:
+        if self._gateway_discovery_pending:
+            return
+        if (
+            self._gateway_discovery_thread is not None
+            and self._gateway_discovery_thread.is_alive()
+        ):
+            return
+        self._gateway_discovery_pending = True
+        self._gateway_discovery_thread = threading.Thread(
+            target=self._gateway_discovery_worker,
+            name="gateway-discovery",
+            daemon=True,
+        )
+        self._gateway_discovery_thread.start()
+
+    def _gateway_discovery_worker(self) -> None:
+        gateway = lan_diag.get_default_gateway()
+        self._results.put({"type": "gateway_info", "gateway": gateway})
+        if gateway is not None:
+            router_info = lan_diag.discover_router_info(gateway)
+            self._results.put(
+                {
+                    "type": "router_info",
+                    "gateway": gateway,
+                    "value": router_info,
+                }
+            )
+
+    def _show_empty_host_dialog(self) -> None:
+        dialog = self._empty_host_dialog
+        if dialog is not None:
+            try:
+                if dialog.winfo_exists():
+                    dialog.lift()
+                    dialog.focus_force()
+                    return
+            except tk.TclError:
+                pass
+            self._empty_host_dialog = None
+
+        dialog = tk.Toplevel(self.root)
+        self._empty_host_dialog = dialog
+        dialog.title(i18n.t("empty_host_title"))
+        dialog.transient(self.root)
+        dialog.resizable(False, False)
+
+        content = ttk.Frame(dialog, padding=16)
+        content.pack(fill="both", expand=True)
+        ttk.Label(
+            content,
+            text=i18n.t("empty_host_body"),
+            wraplength=340,
+            justify="left",
+        ).pack(anchor="w")
+
+        def close_dialog(_event: object = None) -> str:
+            self._close_empty_host_dialog()
+            return "break"
+
+        dialog.protocol("WM_DELETE_WINDOW", close_dialog)
+        dialog.bind("<Return>", close_dialog)
+        dialog.bind("<Escape>", close_dialog)
+        button = ttk.Button(
+            content,
+            text=i18n.t("ok"),
+            command=close_dialog,
+        )
+        button.pack(anchor="e", pady=(12, 0))
+
+        dialog.update_idletasks()
+        width = dialog.winfo_reqwidth()
+        height = dialog.winfo_reqheight()
+        x = self.root.winfo_rootx() + (
+            self.root.winfo_width() - width
+        ) // 2
+        y = self.root.winfo_rooty() + (
+            self.root.winfo_height() - height
+        ) // 2
+        dialog.geometry(f"+{x}+{y}")
+        dialog.grab_set()
+        button.focus_set()
+
+    def _close_empty_host_dialog(self, *, focus_host: bool = True) -> None:
+        dialog = self._empty_host_dialog
+        self._empty_host_dialog = None
+        if dialog is not None:
+            try:
+                if dialog.winfo_exists():
+                    dialog.destroy()
+            except tk.TclError:
+                pass
+        if focus_host:
+            self._host_entry.focus_set()
+
+    def _start_monitoring(self) -> None:
+        self._cancel_shortcut_job()
+        self._maybe_expand_shortcut()
+        if self._worker_thread is not None and self._worker_thread.is_alive():
+            self._set_status("status_waiting_for_worker")
+            return
+
+        raw_host = self._host_var.get().strip()
+        if not raw_host:
+            self._set_status("invalid_host")
+            self._show_empty_host_dialog()
+            return
+        try:
+            host = resolve_host(raw_host)
+        except ValueError:
+            self._set_status("invalid_host")
+            return
+        try:
+            interval = validate_interval(self._interval_var.get())
+        except ValueError:
+            self._set_status("invalid_interval")
+            return
+        self._interval_var.set(str(interval))
+
+        if self._gateway_ip is None:
+            self._start_gateway_discovery()
+
+        mode = self.mode_var.get()
+        duration = report.mode_duration(mode)
+        self._cancel_auto_stop()
+        self._record_samples = []
+        self._record_mode = mode
+        self._record_host = host
+        self._record_interval = interval
+        self._record_requested_duration = duration
+        self._record_started = time.monotonic() if duration is not None else None
+        with self._gateway_rtt_samples_lock:
+            self._gateway_rtt_samples = []
+            self._recording_active = duration is not None
+        self._run_ntp_successes = 0
+        self._run_ntp_failures = 0
+        traceroute_generation = (
+            self._start_recording_traceroute(host)
+            if duration is not None
+            else None
+        )
+
+        self._reset_stats()
+        self._stopping = False
+        self._stop_event.clear()
+        self._running.set()
+        self._start_animations()
+        self._worker_thread = threading.Thread(
+            target=self._monitor_worker,
+            args=(host, interval),
+            name="latency-monitor",
+            daemon=True,
+        )
+        self._worker_thread.start()
+        if traceroute_generation is not None:
+            self._traceroute_thread = threading.Thread(
+                target=self._traceroute_worker,
+                args=(host, traceroute_generation),
+                name="recording-traceroute",
+                daemon=True,
+            )
+            self._traceroute_thread.start()
+        if duration is not None:
+            self._auto_stop_job = self.root.after(
+                int(duration * 1000), self._auto_stop
+            )
+        self._set_running_controls()
+        self._set_status(
+            "status_monitoring", host=raw_host, port=DEFAULT_PORT
+        )
+        if self._hko_tick_job is None:
+            self._tick_hko_clock()
+
+    def _stop_monitoring(self) -> None:
+        self._stop()
+
+    def _auto_stop(self) -> None:
+        self._auto_stop_job = None
+        self._stop(auto=True)
+
+    def _start_recording_traceroute(self, host: str) -> int:
+        self._traceroute_generation += 1
+        generation = self._traceroute_generation
+        with self._traceroute_lock:
+            self._traceroute_result = {
+                "target": host,
+                "status": "not_run",
+                "hops": [],
+            }
+        return generation
+
+    def _traceroute_worker(self, host: str, generation: int) -> None:
+        result = lan_diag.run_traceroute(host, max_hops=15)
+        with self._traceroute_lock:
+            if generation == self._traceroute_generation:
+                self._traceroute_result = result
+
+    def _record_gateway_rtt_sample(self, value: dict) -> None:
+        with self._gateway_rtt_samples_lock:
+            if (
+                self._recording_active
+                and self._record_mode != report.MODE_MANUAL
+            ):
+                self._gateway_rtt_samples.append(dict(value))
+
+    def _build_report_lan(self, gateway_samples: list[dict]) -> dict:
+        router = self._router_info or {}
+        router_source = router.get("source")
+        with self._traceroute_lock:
+            traceroute = dict(self._traceroute_result)
+        traceroute["hops"] = [
+            dict(hop) for hop in traceroute.get("hops", [])
+        ]
+        return {
+            "gateway_ip": self._gateway_ip,
+            "router": {
+                "manufacturer": router.get("manufacturer"),
+                "model": router.get("model"),
+                "friendly_name": router.get("friendly_name"),
+                "source": (
+                    router_source if isinstance(router_source, str) else "none"
+                ),
+            },
+            "gateway_rtt": report.aggregate_gateway_rtt(gateway_samples),
+            "traceroute": traceroute,
+        }
+
+    def _cancel_auto_stop(self) -> None:
+        if self._auto_stop_job is not None:
+            self.root.after_cancel(self._auto_stop_job)
+            self._auto_stop_job = None
+
+    def _stop(self, auto: bool = False) -> None:
+        self._cancel_auto_stop()
+        report_meta = None
+        report_samples = None
+        report_lan = None
+        with self._gateway_rtt_samples_lock:
+            gateway_samples = list(self._gateway_rtt_samples)
+            self._recording_active = False
+        if (
+            self._record_mode != report.MODE_MANUAL
+            and self._record_samples
+        ):
+            report_meta = self._build_report_meta()
+            report_samples = list(self._record_samples)
+            report_lan = self._build_report_lan(gateway_samples)
+        # Manual monitoring never opens a report.
+        self._running.clear()
+        self._stop_event.set()
+        self._cancel_animations()
+        if self._hko_tick_job is not None:
+            self.root.after_cancel(self._hko_tick_job)
+            self._hko_tick_job = None
+        self._stopping = True
+        self._host_entry.configure(state="normal", takefocus=True)
+        self._set_host_active(False)
+        self._interval_spinbox.configure(state="normal")
+        for button in self._mode_buttons.values():
+            button.configure(state="normal")
+        self.start_button.configure(
+            text=i18n.t("stopping_button"), state="disabled"
+        )
+        self._set_status("status_stopping")
+        if (
+            report_meta is not None
+            and report_samples is not None
+            and report_lan is not None
+        ):
+            self._open_report(report_meta, report_samples, report_lan)
+
+    def _set_running_controls(self) -> None:
+        self._host_entry.configure(state="disabled")
+        self._interval_spinbox.configure(state="disabled")
+        for button in self._mode_buttons.values():
+            button.configure(state="disabled")
+        self.start_button.configure(
+            text=i18n.t("stop_button"), state="normal"
+        )
+
+    def _set_stopped_controls(self) -> None:
+        self._host_entry.configure(state="normal", takefocus=True)
+        self._interval_spinbox.configure(state="normal")
+        for button in self._mode_buttons.values():
+            button.configure(state="normal")
+        self.start_button.configure(
+            text=i18n.t("start_button"), state="normal"
+        )
+
+    def _build_report_meta(self) -> dict[str, object]:
+        now = time.monotonic()
+        last_success = self._last_ntp_success_monotonic
+        ntp_age = None if last_success is None else max(0.0, now - last_success)
+        return {
+            "version": __version__,
+            "mode": self._record_mode,
+            "generated_at": format_timestamp_ms(),
+            "host": self._record_host or i18n.t("lan_unknown"),
+            "interval": self._record_interval,
+            "requested_duration": self._record_requested_duration,
+            "actual_duration": (
+                0.0
+                if self._record_started is None
+                else max(0.0, now - self._record_started)
+            ),
+            "latest": self._latest,
+            "average": (
+                self._latency_sum / self._success_count
+                if self._success_count
+                else None
+            ),
+            "minimum": self._minimum,
+            "maximum": self._maximum,
+            "loss_rate": (
+                (self._total - self._success_count) / self._total * 100
+                if self._total
+                else 0.0
+            ),
+            "probes_total": self._total,
+            "probes_ok": self._success_count,
+            "ntp_successes": self._run_ntp_successes,
+            "ntp_failures": self._run_ntp_failures,
+            "last_hko_time": self._last_ntp_success_display,
+            "hko_source_status": monitor.ntp_status(
+                self._ntp_consecutive_failures,
+                last_success is not None,
+                ntp_age,
+            ),
+        }
+
+    def _open_report(
+        self,
+        meta: dict[str, object],
+        samples: list[dict[str, object]],
+        lan: dict | None = None,
+    ) -> None:
+        self._report_meta = meta
+        self._report_samples = samples
+        self._report_lan = lan
+        if self._report_win is not None and self._report_win.winfo_exists():
+            self._report_win.refresh_report(preserve_scroll=False)
+            self._report_win.deiconify()
+            self._report_win.lift()
+            self._report_win.focus_set()
+        else:
+            self._report_win = ReportWindow(self)
+
+    def _reset_stats(self) -> None:
+        self._stats_generation += 1
+        self._total = 0
+        self._success_count = 0
+        self._latest = None
+        self._latency_sum = 0.0
+        self._minimum = None
+        self._maximum = None
+        self._assessment_rating = None
+        self._assessment_weakness_count = 0
+        self._render_assessment()
+        for key, variable in self._metric_vars.items():
+            variable.set(self._initial_metric_value(key))
+
+    def _reset(self) -> None:
+        self._cancel_shortcut_job()
+        self._cancel_auto_stop()
+        self._cancel_animations()
+        self._record_samples = []
+        with self._gateway_rtt_samples_lock:
+            self._gateway_rtt_samples = []
+            self._recording_active = False
+        self._record_started = None
+        self._record_requested_duration = None
+        self._record_mode = report.MODE_MANUAL
+        self._recording_active = False
+        self._reset_stats()
+        self.chart_buffer.clear()
+        self._redraw_chart()
+        if self._running.is_set():
+            self._set_status("reset_host_locked")
+        else:
+            self._host_var.set("")
+            self.mode_var.set(report.MODE_1MIN)
+            self._set_host_active(False)
+
+    def _monitor_worker(self, host: str, interval: int) -> None:
+        next_time_sync = 0.0
+        next_gateway_ping = time.monotonic() + 10.0
+        consecutive_failures = self._ntp_consecutive_failures
+        while self._running.is_set():
+            try:
+                stats_generation = self._stats_generation
+                latency = measure_tcp_latency(host, DEFAULT_PORT)
+                self._results.put(
+                    {
+                        "type": "latency",
+                        "value": latency,
+                        "generation": stats_generation,
+                    }
+                )
+
+                if not self._running.is_set():
+                    break
+
+                now = time.monotonic()
+                if now >= next_time_sync:
+                    sync_result, error = monitor.sync_hko_offset_with_error()
+                    offset, tx = (
+                        (None, None)
+                        if sync_result is None
+                        else sync_result
+                    )
+                    if sync_result is None:
+                        consecutive_failures += 1
+                    else:
+                        consecutive_failures = 0
+                    self._results.put(
+                        {
+                            "type": "hko_sync",
+                            "offset": offset,
+                            "tx": tx,
+                            "error": error,
+                        }
+                    )
+                    next_time_sync = (
+                        time.monotonic()
+                        + monitor.next_ntp_delay(consecutive_failures)
+                    )
+
+                now = time.monotonic()
+                if now >= next_gateway_ping:
+                    gateway = self._gateway_ip
+                    next_gateway_ping += 10.0
+                    if (
+                        gateway is not None
+                        and self._running.is_set()
+                        and not self._stop_event.is_set()
+                    ):
+                        gateway_rtt = lan_diag.ping_host(
+                            gateway,
+                            count=4,
+                        )
+                        if (
+                            self._running.is_set()
+                            and not self._stop_event.is_set()
+                        ):
+                            self._record_gateway_rtt_sample(gateway_rtt)
+                            self._results.put(
+                                {
+                                    "type": "gateway_rtt",
+                                    "value": gateway_rtt,
+                                }
+                            )
+                    now = time.monotonic()
+                    while next_gateway_ping <= now:
+                        next_gateway_ping += 10.0
+            except Exception as exc:
+                error = str(exc) or type(exc).__name__
+                self._results.put({"type": "error", "value": error})
+
+            if self._stop_event.wait(interval):
+                break
+
+    def _poll_queue(self) -> None:
+        while True:
+            try:
+                result = self._results.get_nowait()
+            except queue.Empty:
+                break
+            self._apply_result(result)
+
+        worker_alive = (
+            self._worker_thread is not None and self._worker_thread.is_alive()
+        )
+        if self._stopping and not worker_alive:
+            self._stopping = False
+            self._set_stopped_controls()
+            self._set_status("status_stopped")
+        elif self._running.is_set() and not worker_alive:
+            self._running.clear()
+            self._stop_event.set()
+            self._cancel_animations()
+            self._set_stopped_controls()
+            self._set_status("status_worker_stopped")
+
+        self.root.after(200, self._poll_queue)
+
+    def _apply_result(self, result: dict[str, object]) -> None:
+        result_type = result.get("type")
+        value = result.get("value")
+        if result_type == "latency":
+            if result.get("generation") != self._stats_generation:
+                return
+            if value is None or isinstance(value, (int, float)):
+                self._update_latency(value)
+                latest = None if value is None else float(value)
+                average = (
+                    self._latency_sum / self._success_count
+                    if self._success_count
+                    else None
+                )
+                self.chart_buffer.append((latest, average, time.monotonic()))
+                if self._recording_active:
+                    self._record_samples.append(
+                        {
+                            "ts_hko": (
+                                self._time_value_var.get()
+                                if self._hko_offset is not None
+                                else None
+                            ),
+                            "ts_local": format_timestamp_ms(),
+                            "latest": latest,
+                            "average": average,
+                            "min": self._minimum,
+                            "max": self._maximum,
+                            "loss_rate": (
+                                (self._total - self._success_count)
+                                / self._total
+                                * 100
+                            ),
+                            "probes_total": self._total,
+                            "probes_ok": self._success_count,
+                        }
+                    )
+                self._redraw_chart()
+        elif result_type == "hko_sync":
+            offset = result.get("offset")
+            tx = result.get("tx")
+            if isinstance(offset, (int, float)) and isinstance(
+                tx, (int, float)
+            ):
+                if self._recording_active:
+                    self._run_ntp_successes += 1
+                self._hko_offset = float(offset)
+                self._last_ntp_success_monotonic = time.monotonic()
+                self._last_ntp_success_display = format_timestamp_ms(
+                    datetime.fromtimestamp(
+                        float(tx), tz=timezone(timedelta(hours=8))
+                    )
+                )
+                self._ntp_consecutive_failures = 0
+                self._ntp_last_error = None
+            else:
+                if self._recording_active:
+                    self._run_ntp_failures += 1
+                previous_failures = self._ntp_consecutive_failures
+                self._ntp_consecutive_failures += 1
+                error = result.get("error")
+                self._ntp_last_error = (
+                    error
+                    if isinstance(error, str) and error
+                    else "NTP request failed"
+                )
+                if previous_failures == 0:
+                    print(f"[ntp] {self._ntp_last_error}", file=sys.stderr)
+            if self._running.is_set():
+                self._render_ntp_status()
+        elif result_type == "gateway_info":
+            self._gateway_discovery_pending = False
+            gateway = result.get("gateway")
+            gateway = gateway if isinstance(gateway, str) else None
+            if gateway != self._gateway_ip:
+                self._gateway_rtt = None
+                self._router_info = None
+            self._gateway_ip = gateway
+            if gateway is None:
+                self._gateway_rtt = None
+                self._router_info = None
+            self._refresh_local_network_panel()
+        elif result_type == "router_info":
+            gateway = result.get("gateway")
+            value = result.get("value")
+            if (
+                gateway == self._gateway_ip
+                and isinstance(value, dict)
+            ):
+                self._router_info = {
+                    key: (
+                        value.get(key)
+                        if isinstance(value.get(key), str)
+                        else None
+                    )
+                    for key in (
+                        "manufacturer",
+                        "model",
+                        "friendly_name",
+                        "source",
+                    )
+                }
+                self._refresh_local_network_panel()
+        elif result_type == "gateway_rtt":
+            if isinstance(value, dict):
+                self._gateway_rtt = value
+                self._refresh_local_network_panel()
+        elif result_type == "error":
+            self._set_status("status_worker_error", error=str(value))
+
+    def _update_latency(self, latency: int | float | None) -> None:
+        self._total += 1
+        if latency is not None:
+            value = float(latency)
+            self._latest = value
+            self._latency_sum += value
+            self._success_count += 1
+            self._minimum = (
+                value if self._minimum is None else min(self._minimum, value)
+            )
+            self._maximum = (
+                value if self._maximum is None else max(self._maximum, value)
+            )
+
+        self._metric_vars["latest"].set(
+            i18n.t("latency_placeholder")
+            if self._latest is None
+            else i18n.t("latency_format").format(value=self._latest)
+        )
+        self._metric_vars["average"].set(
+            i18n.t("latency_placeholder")
+            if self._success_count == 0
+            else i18n.t("latency_format").format(
+                value=self._latency_sum / self._success_count
+            )
+        )
+        self._metric_vars["minimum"].set(
+            i18n.t("latency_placeholder")
+            if self._minimum is None
+            else i18n.t("latency_format").format(value=self._minimum)
+        )
+        self._metric_vars["maximum"].set(
+            i18n.t("latency_placeholder")
+            if self._maximum is None
+            else i18n.t("latency_format").format(value=self._maximum)
+        )
+        loss_rate = (self._total - self._success_count) / self._total * 100
+        self._metric_vars["loss"].set(
+            i18n.t("loss_format").format(value=loss_rate)
+        )
+        self._metric_vars["probes"].set(
+            i18n.t("probes_format").format(
+                total=self._total, success=self._success_count
+            )
+        )
+        if latency is None:
+            self._set_status("status_probe_failed")
+        self._update_live_assessment()
+
+    def _on_close(self) -> None:
+        self._close_empty_host_dialog(focus_host=False)
+        self._set_host_active(False)
+        self._cancel_shortcut_job()
+        self._cancel_auto_stop()
+        if self._report_win is not None:
+            self._report_win.close()
+        self._running.clear()
+        self._stop_event.set()
+        self._cancel_animations()
+        if self._hko_tick_job is not None:
+            self.root.after_cancel(self._hko_tick_job)
+            self._hko_tick_job = None
+        if self._chart_resize_job is not None:
+            self.root.after_cancel(self._chart_resize_job)
+            self._chart_resize_job = None
+        if self._worker_thread is not None:
+            self._worker_thread.join(timeout=1)
+        self.root.destroy()
+
+    def run(self) -> None:
+        """Start the Tkinter event loop."""
+        self.root.mainloop()
+
+
+class ReportWindow(tk.Toplevel):
+    """Display a localized, copyable recording report."""
+
+    def __init__(self, app: LatencyApp) -> None:
+        super().__init__(app.root)
+        self.app = app
+        self._report_text = ""
+        self.geometry("640x520")
+        self.transient(app.root)
+        self.protocol("WM_DELETE_WINDOW", self.close)
+
+        content = ttk.Frame(self, padding=10)
+        content.pack(fill="both", expand=True)
+        content.rowconfigure(0, weight=1)
+        content.columnconfigure(0, weight=1)
+
+        self.body = tk.Text(content, wrap="word", state="disabled")
+        scrollbar = ttk.Scrollbar(
+            content, orient="vertical", command=self.body.yview
+        )
+        self.body.configure(yscrollcommand=scrollbar.set)
+        self.body.grid(row=0, column=0, sticky="nsew")
+        scrollbar.grid(row=0, column=1, sticky="ns")
+
+        buttons = ttk.Frame(content)
+        buttons.grid(row=1, column=0, columnspan=2, sticky="e", pady=(10, 0))
+        self.copy_button = ttk.Button(buttons, command=self.copy)
+        self.copy_button.pack(side="left", padx=(0, 8))
+        self.close_button = ttk.Button(buttons, command=self.close)
+        self.close_button.pack(side="left")
+        self.retranslate()
+
+    def retranslate(self) -> None:
+        position = self.body.yview()[0]
+        self.title(i18n.t("report_title"))
+        self.copy_button.configure(text=i18n.t("report_copy"))
+        self.close_button.configure(text=i18n.t("report_close"))
+        if self.app._report_meta is not None:
+            self._report_text = report.build_report(
+                self.app._report_meta,
+                self.app._report_samples,
+                self.app._report_lan,
+            )
+        self.body.configure(state="normal")
+        self.body.delete("1.0", "end")
+        self.body.insert("1.0", self._report_text)
+        self.body.configure(state="disabled")
+        self.body.yview_moveto(position)
+
+    def refresh_report(self, preserve_scroll: bool = True) -> None:
+        position = self.body.yview()[0] if preserve_scroll else 0.0
+        self.retranslate()
+        if not preserve_scroll:
+            self.body.yview_moveto(position)
+
+    def copy(self) -> None:
+        self.app.root.clipboard_clear()
+        self.app.root.clipboard_append(self._report_text)
+
+    def close(self) -> None:
+        if self.app._report_win is self:
+            self.app._report_win = None
+            self.app._report_meta = None
+            self.app._report_samples = []
+            self.app._report_lan = None
+        self.destroy()
+
+
+if __name__ == "__main__":
+    LatencyApp().run()
