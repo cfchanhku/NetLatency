@@ -7,8 +7,8 @@ REM Install dependencies into the same Python environment used to build.
 py -m pip install -r requirements.txt
 if errorlevel 1 exit /b %errorlevel%
 
-py -m PyInstaller --noconfirm --clean --onefile --windowed --name SmartPlayLatency app.py
+py -m PyInstaller --noconfirm --clean --onefile --windowed --name NetLatency app.py
 if errorlevel 1 exit /b %errorlevel%
 
-echo Build complete: dist\SmartPlayLatency.exe
+echo Build complete: dist\NetLatency.exe
 endlocal

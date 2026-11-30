@@ -26,13 +26,15 @@ Run the matching build script from the project directory, or use its command dir
 ### Windows
 
 ```powershell
-pyinstaller --onefile --windowed --name NetworkLatencyMonitor app.py
+.\build_win.bat
 ```
+
+The script produces `dist\NetLatency.exe`.
 
 ### macOS
 
 ```bash
-pyinstaller --windowed --name NetworkLatencyMonitor app.py
+pyinstaller --windowed --name NetLatency app.py
 ```
 
 PyInstaller cannot cross-compile; build separately on each target operating system.

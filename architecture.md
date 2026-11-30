@@ -265,11 +265,11 @@ Invalid hosts and intervals outside 2–10 whole seconds are reported in the sta
 Install dependencies with `pip install -r requirements.txt`, then build on the target operating system:
 
 ```powershell
-pyinstaller --onefile --windowed --name SmartPlayLatency app.py
+pyinstaller --onefile --windowed --name NetLatency app.py
 ```
 
 ```bash
-pyinstaller --windowed --name SmartPlayLatency app.py
+pyinstaller --windowed --name NetLatency app.py
 ```
 
 The Windows command is for Windows and the macOS command is for macOS. PyInstaller cannot cross-compile, so build separately on each OS. These personal-use builds are unsigned; Windows may show SmartScreen warnings and macOS may require right-clicking the app and choosing Open. Public distribution signing and notarization are out of scope.
