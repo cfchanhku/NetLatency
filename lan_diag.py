@@ -12,6 +12,7 @@ import re
 import socket
 import subprocess
 import sys
+import threading
 import time
 import urllib.request
 import xml.etree.ElementTree as ET
@@ -138,6 +139,7 @@ def ping_host(
     host: str,
     count: int = 4,
     timeout: float = 10.0,
+    stop_event: threading.Event | None = None,
 ) -> dict[str, float | int | None]:
     """Ping a host and return parsed summary values; failures become 100% loss."""
     if sys.platform == "darwin":
@@ -148,8 +150,14 @@ def ping_host(
         return summarize_rtts([], 100.0)
 
     try:
-        result = _run_command(command, timeout)
+        result = (
+            _run_command(command, timeout)
+            if stop_event is None
+            else _run_command_interruptible(command, timeout, stop_event)
+        )
     except Exception:
+        return summarize_rtts([], 100.0)
+    if result is None:
         return summarize_rtts([], 100.0)
     if result.returncode != 0:
         return summarize_rtts([], 100.0)
@@ -158,6 +166,84 @@ def ping_host(
         parse_ping_rtts(output),
         parse_ping_loss(output),
     )
+
+
+def _stop_process(process: subprocess.Popen) -> None:
+    try:
+        process.kill()
+    except OSError:
+        pass
+    try:
+        process.communicate(timeout=0.2)
+    except (OSError, subprocess.SubprocessError):
+        pass
+
+
+def _run_command_interruptible(
+    command: list[str],
+    timeout: float,
+    stop_event: threading.Event,
+) -> subprocess.CompletedProcess[str] | None:
+    """Run a bounded command while checking the stop event every 100 ms."""
+    if stop_event.is_set():
+        return None
+    options = {
+        "stdout": subprocess.PIPE,
+        "stderr": subprocess.STDOUT,
+        "text": True,
+    }
+    if sys.platform == "win32":
+        options["creationflags"] = getattr(
+            subprocess, "CREATE_NO_WINDOW", 0x08000000
+        )
+    process = subprocess.Popen(command, **options)
+    started = time.monotonic()
+    deadline = started + max(0.0, timeout)
+    while True:
+        if stop_event.is_set():
+            _stop_process(process)
+            return None
+        remaining = deadline - time.monotonic()
+        if remaining <= 0.0:
+            _stop_process(process)
+            return None
+        try:
+            stdout, _ = process.communicate(timeout=min(0.1, remaining))
+        except subprocess.TimeoutExpired:
+            continue
+        return subprocess.CompletedProcess(
+            command,
+            process.returncode,
+            stdout or "",
+            "",
+        )
+
+
+def ping_once(
+    host: str,
+    timeout: float = 2.5,
+    stop_event: threading.Event | None = None,
+) -> float | None:
+    """Return one bounded ICMP RTT in milliseconds, or None without a reply."""
+    if sys.platform == "darwin":
+        command = ["ping", "-c", "1", "-W", "2000", host]
+    elif sys.platform == "win32":
+        command = ["ping", "-n", "1", "-w", "2000", host]
+    else:
+        return None
+
+    try:
+        result = (
+            _run_command(command, timeout)
+            if stop_event is None
+            else _run_command_interruptible(command, timeout, stop_event)
+        )
+    except (OSError, subprocess.SubprocessError):
+        return None
+    if result is None or result.returncode != 0:
+        return None
+    rtts = parse_ping_rtts(result.stdout or "")
+    return rtts[0] if rtts else None
 
 
 def parse_traceroute(output: str) -> list[dict[str, object]]:

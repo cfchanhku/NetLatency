@@ -72,6 +72,12 @@ def test_help_renders_rtt_benchmarks_when_tk_is_available():
         app.root = root
         app._render_help_text(widget)
         help_text = widget.get("1.0", "end")
+        assert i18n.t("help_request_path_title") in help_text
+        assert i18n.t("help_request_path_body") in help_text
+        assert "RTT_wan = RTT_site - RTT_router" in help_text
+        assert "RTT/2" in help_text
+        assert "10 s ICMP RTT" in help_text
+        assert i18n.t("help_caveat_body") in help_text
         assert i18n.t("rtt_benchmarks_title") in help_text
         for benchmark in report.RTT_BENCHMARKS:
             assert i18n.t(benchmark["range_key"]) in help_text
@@ -81,6 +87,12 @@ def test_help_renders_rtt_benchmarks_when_tk_is_available():
         i18n.set_language("zh_HK")
         app._render_help_text(widget)
         help_text = widget.get("1.0", "end")
+        assert i18n.t("help_request_path_title") in help_text
+        assert i18n.t("help_request_path_body") in help_text
+        assert "RTT_wan = RTT_site - RTT_router" in help_text
+        assert "RTT/2" in help_text
+        assert "10 秒" in help_text
+        assert i18n.t("help_caveat_body") in help_text
         assert i18n.t("rtt_benchmarks_title") in help_text
         assert i18n.t("rtt_detail_poor") in help_text
     finally:

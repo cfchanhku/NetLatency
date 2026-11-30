@@ -1,7 +1,10 @@
 """Pure helpers for recording modes and localized plain-text reports."""
 
+import math
+
 import advice
 import i18n
+import pathmetrics
 
 
 MODE_MANUAL = "manual"
@@ -113,6 +116,174 @@ def _format_latency(value: object) -> str:
     if value is None:
         return i18n.t("report_not_available")
     return f"{float(value):.2f} {i18n.t('report_ms_unit')}"
+
+
+def _finite_number(value: object) -> float | None:
+    if isinstance(value, bool) or not isinstance(value, (int, float)):
+        return None
+    try:
+        number = float(value)
+    except (OverflowError, TypeError, ValueError):
+        return None
+    return number if math.isfinite(number) else None
+
+
+def _format_request_path_latency(value: object) -> str:
+    return _format_latency(_finite_number(value))
+
+
+def _request_path_lines(meta: dict) -> list[str]:
+    path = meta.get("request_path")
+    if not isinstance(path, dict):
+        path = {}
+
+    click_value = _format_request_path_latency(
+        path.get("click_to_router_ms")
+    )
+    click_value = i18n.t("request_path_click_value").format(
+        value=click_value,
+        definition=i18n.t("request_path_click_definition"),
+    )
+
+    dns_elapsed = _finite_number(path.get("dns_ms"))
+    dns_ip = pathmetrics.format_ip(
+        path.get("dns_ip")
+        if isinstance(path.get("dns_ip"), str)
+        else None
+    ) or i18n.t("report_not_available")
+    dns_family = path.get("dns_family")
+    family_key = (
+        {
+            "ipv4": "request_path_ipv4",
+            "ipv6": "request_path_ipv6",
+        }.get(dns_family)
+        if isinstance(dns_family, str)
+        else None
+    )
+    family = (
+        i18n.t(family_key)
+        if family_key is not None
+        else i18n.t("report_not_available")
+    )
+    cache_hit = path.get("dns_cache_hit")
+    if isinstance(cache_hit, bool):
+        cache_key = (
+            "request_path_dns_cache_hit"
+            if cache_hit
+            else "request_path_dns_cache_miss"
+        )
+    elif dns_elapsed is not None:
+        cache_key = (
+            "request_path_dns_cache_hit"
+            if pathmetrics.is_likely_dns_cache_hit(dns_elapsed)
+            else "request_path_dns_cache_miss"
+        )
+    else:
+        cache_key = None
+    cache_note = (
+        i18n.t(cache_key)
+        if cache_key is not None
+        else i18n.t("report_not_available")
+    )
+    dns_value = i18n.t("request_path_dns_value").format(
+        duration=_format_request_path_latency(dns_elapsed),
+        ip=dns_ip,
+        family=family,
+        cache=cache_note,
+    )
+
+    wan_clamped = path.get("wan_clamped") is True
+    wan_ms = _finite_number(path.get("wan_ms"))
+    if wan_clamped:
+        wan_value = i18n.t("request_path_wan_clamped").format(
+            unit=i18n.t("report_ms_unit"),
+            noise=i18n.t("request_path_probe_noise"),
+        )
+    elif wan_ms is None:
+        wan_value = i18n.t("report_not_available")
+    else:
+        wan_value = _format_latency(wan_ms)
+    if wan_value != i18n.t("report_not_available"):
+        wan_value += i18n.t("path_estimate_marker")
+
+    router_port = path.get("router_probe_port")
+    if (
+        isinstance(router_port, int)
+        and not isinstance(router_port, bool)
+        and router_port > 0
+        and path.get("router_probe_method") == "tcp"
+    ):
+        router_method = i18n.t("request_path_router_tcp").format(
+            port=router_port
+        )
+    elif path.get("wan_source") == "icmp":
+        router_method = i18n.t("request_path_router_icmp")
+    else:
+        router_method = i18n.t("report_not_available")
+    method_note = i18n.t("request_path_method_note").format(
+        site=i18n.t("request_path_site_tcp"),
+        router=router_method,
+    )
+
+    timestamp = path.get("timestamp")
+    timestamp_source_value = path.get("timestamp_source")
+    timestamp_source_key = (
+        {
+            "hko": "request_path_timestamp_hko",
+            "local": "request_path_timestamp_local",
+        }.get(timestamp_source_value)
+        if isinstance(timestamp_source_value, str)
+        else None
+    )
+    timestamp_source = (
+        i18n.t(timestamp_source_key)
+        if timestamp_source_key is not None
+        else i18n.t("report_not_available")
+    )
+    if not isinstance(timestamp, str) or not timestamp.strip():
+        timestamp = i18n.t("report_not_available")
+    timestamp_note = i18n.t("request_path_timestamp_note").format(
+        source=timestamp_source,
+        timestamp=timestamp,
+    )
+
+    return [
+        "",
+        f"## {i18n.t('section_request_path')}",
+        _field("run_click_router_label", click_value),
+        _field("run_dns_resolve_label", dns_value),
+        _field("run_router_site_wan_label", wan_value),
+        method_note,
+        timestamp_note,
+    ]
+
+
+def _format_run_duration(value: object) -> str:
+    if value is None:
+        return i18n.t("run_diag_unavailable")
+    return i18n.t("run_click_router_value").format(
+        value=float(value),
+        unit=i18n.t("report_seconds_unit"),
+    )
+
+
+def _format_dns_resolution(duration: object, ip: object) -> str:
+    if not isinstance(ip, str) or not ip or duration is None:
+        return i18n.t("run_diag_unavailable")
+    return i18n.t("run_dns_resolve_value").format(
+        duration=float(duration),
+        unit=i18n.t("report_seconds_unit"),
+        ip=ip,
+    )
+
+
+def _format_router_site_wan(value: object) -> str:
+    if value is None:
+        return i18n.t("run_diag_unavailable")
+    return i18n.t("run_router_site_wan_value").format(
+        value=float(value),
+        unit=i18n.t("report_ms_unit"),
+    )
 
 
 def _format_loss(value: object) -> str:
@@ -388,7 +559,9 @@ def build_report(
     ``gateway_rtt`` summary (``min``, ``avg``, ``max``, ``loss_pct``,
     ``count``), and ``traceroute`` data (``target``, ``status``, and a list
     of ``hops`` containing ``hop``, ``ip`` and ``rtts_ms``). Missing LAN data
-    is represented by a localized not-available line.
+    is represented by a localized not-available line. ``meta`` may include a
+    ``request_path`` snapshot with click-to-router, DNS, WAN, probe-method,
+    and timestamp fields; older callers may omit it.
     """
     mode_key = _MODE_KEYS.get(meta.get("mode"))
     if mode_key is None:
@@ -444,7 +617,23 @@ def build_report(
         ),
         _field("report_last_hko_time", str(last_hko_time)),
         _field("report_hko_source_status", source_status),
+        _field(
+            "run_click_router_label",
+            _format_run_duration(meta.get("click_router_s")),
+        ),
+        _field(
+            "run_dns_resolve_label",
+            _format_dns_resolution(
+                meta.get("dns_resolve_s"),
+                meta.get("dns_ip"),
+            ),
+        ),
+        _field(
+            "run_router_site_wan_label",
+            _format_router_site_wan(meta.get("router_site_wan_ms")),
+        ),
     ]
+    lines.extend(_request_path_lines(meta))
     assessment = advice.analyse(
         _assessment_stats(meta, samples, lan),
         lan,

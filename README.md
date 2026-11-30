@@ -1,6 +1,14 @@
 # Network Latency Monitor
 
-A personal desktop network latency monitor for a public booking website. It measures TCP connection latency and displays Hong Kong Observatory time via NTP. It does not automate bookings or improve booking success rates.
+A personal desktop network latency monitor for a public booking website. It measures site TCP latency, reports DNS and router-to-site path diagnostics, and displays Hong Kong Observatory time via NTP. It does not automate bookings or improve booking success rates.
+
+The Request Path panel and timed reports include:
+
+- **Click -> Router:** time from Start to the first router-probe reply.
+- **DNS Resolve + IP:** hostname-resolution time, resolved IP, and address family.
+- **Router -> Site (WAN):** site RTT minus router RTT for matched probes.
+
+Read the WAN difference as an estimate, not an exact measurement: router and site probes can use different protocols or router ports, and a non-positive difference is shown as probe noise. DNS times near zero are normal when the operating system answers from cache. These values describe network-path timing; they do not predict booking or queue outcomes.
 
 ## Requirements
 

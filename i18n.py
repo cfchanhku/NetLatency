@@ -12,11 +12,57 @@ TRANSLATIONS: dict[str, dict[str, str]] = {
         "ok": "OK",
         "interval_label": "Interval:",
         "lan_panel_title": "Local Network",
+        "path_panel_title": "Request Path",
+        "path_click_router": "Click -> Router",
+        "path_dns": "DNS Resolve + IP",
+        "path_wan": "Router -> Site (WAN)",
+        "path_pending": "—",
+        "path_unavailable": "Not available",
+        "path_ms_format": "{value} {unit}",
+        "path_click_router_value": "{value}",
+        "path_dns_value": "{duration} · {ip}{cache_marker}",
+        "path_wan_value": "{value}{estimate}",
+        "path_cached_marker": " (cached)",
+        "path_estimate_marker": " (estimate)",
         "lan_gateway": "Gateway (Router)",
         "lan_gateway_rtt": "Gateway (Router) RTT",
         "lan_router_unknown": "Unknown model",
         "lan_unknown": "Unknown",
         "lan_no_data": "No data",
+        "run_click_router_label": "CLICK -> ROUTER",
+        "run_dns_resolve_label": "DNS RESOLVE",
+        "run_router_site_wan_label": "ROUTER -> SITE (WAN)",
+        "run_diag_label_value": "{label}: {value}",
+        "run_diag_pair": "{click} · {wan}",
+        "run_diag_unavailable": "N/A",
+        "run_click_router_value": "{value:.3f} {unit}",
+        "run_dns_resolve_value": "{duration:.3f} {unit} · {ip}",
+        "run_router_site_wan_value": "{value:.2f} {unit}",
+        "request_path_click_value": "{value} ({definition})",
+        "request_path_click_definition": "click to first router reply",
+        "request_path_dns_value": "{duration} · {ip} ({family}) · {cache}",
+        "request_path_ipv4": "IPv4",
+        "request_path_ipv6": "IPv6",
+        "request_path_dns_cache_hit": "likely OS cache hit (heuristic)",
+        "request_path_dns_cache_miss": (
+            "not a likely OS cache hit (heuristic)"
+        ),
+        "request_path_wan_clamped": "<= 0 {unit} ({noise})",
+        "request_path_probe_noise": "probe noise",
+        "request_path_site_tcp": "TCP port 443",
+        "request_path_router_tcp": "TCP port {port}",
+        "request_path_router_icmp": "10 s ICMP RTT fallback",
+        "request_path_method_note": (
+            "Method: Site RTT uses {site}; router RTT uses {router}. "
+            "A router-to-site figure derived from two different probe types "
+            "is indicative, not exact."
+        ),
+        "request_path_timestamp_hko": "HKO",
+        "request_path_timestamp_local": "local",
+        "request_path_timestamp_note": (
+            "These values belong to this run; timestamp basis: "
+            "{source}, {timestamp}."
+        ),
         "mode_1min": "Record 1 min",
         "mode_2min": "Record 2 min",
         "mode_manual": "Manual",
@@ -74,6 +120,21 @@ TRANSLATIONS: dict[str, dict[str, str]] = {
             "Reliability: Loss rate and Probes\n"
             "For the 7:00 AM scenario, reliability and stability matter more "
             "than raw speed."
+        ),
+        "help_request_path_title": "Request Path",
+        "help_request_path_body": (
+            "Click -> Router is the time from Start to the first router "
+            "probe reply. DNS Resolve reports the hostname lookup time, "
+            "resolved IP, and address family. Router -> Site (WAN) is "
+            "calculated as RTT_wan = RTT_site - RTT_router; non-positive "
+            "results are clamped to 0 as probe noise. One-way delay can be "
+            "estimated as RTT/2, but this is not a measurement and assumes "
+            "a symmetric path. ICMP and TCP probes may use different router "
+            "code paths, so the router figure and WAN difference are "
+            "indicative, not exact. TCP probes to router ports may be "
+            "filtered; if unavailable, the app falls back to the 10 s ICMP "
+            "RTT. DNS is usually an OS cache hit, so a near-zero lookup time "
+            "is normal."
         ),
         "rtt_benchmarks_title": "General RTT Benchmarks",
         "rtt_range_best": "Best (< 20 ms)",
@@ -207,6 +268,7 @@ TRANSLATIONS: dict[str, dict[str, str]] = {
             "gateway ({gateway}); a VPN or route change may explain this."
         ),
         "section_assessment": "Assessment",
+        "section_request_path": "Request Path",
         "section_strengths": "Strengths",
         "section_weaknesses": "Weaknesses",
         "section_suggestions": "Suggestions",
@@ -316,11 +378,55 @@ TRANSLATIONS: dict[str, dict[str, str]] = {
         "ok": "確定",
         "interval_label": "間隔：",
         "lan_panel_title": "本機網絡",
+        "path_panel_title": "請求路徑",
+        "path_click_router": "按下開始 -> 路由器",
+        "path_dns": "DNS 解析 + IP",
+        "path_wan": "路由器 -> 網站（廣域網）",
+        "path_pending": "—",
+        "path_unavailable": "無法取得",
+        "path_ms_format": "{value}{unit}",
+        "path_click_router_value": "{value}",
+        "path_dns_value": "{duration} · {ip}{cache_marker}",
+        "path_wan_value": "{value}{estimate}",
+        "path_cached_marker": "（快取）",
+        "path_estimate_marker": "（估算）",
         "lan_gateway": "閘道（路由器）",
         "lan_gateway_rtt": "閘道（路由器）往返時間",
         "lan_router_unknown": "型號不詳",
         "lan_unknown": "不詳",
         "lan_no_data": "尚無數據",
+        "run_click_router_label": "按下開始 -> 路由器",
+        "run_dns_resolve_label": "DNS 解析",
+        "run_router_site_wan_label": "路由器 -> 網站（廣域網）",
+        "run_diag_label_value": "{label}：{value}",
+        "run_diag_pair": "{click} · {wan}",
+        "run_diag_unavailable": "不適用",
+        "run_click_router_value": "{value:.3f}{unit}",
+        "run_dns_resolve_value": "{duration:.3f}{unit} · {ip}",
+        "run_router_site_wan_value": "{value:.2f}{unit}",
+        "request_path_click_value": "{value}（{definition}）",
+        "request_path_click_definition": "按下開始至首次收到路由器回覆",
+        "request_path_dns_value": "{duration} · {ip}（{family}）· {cache}",
+        "request_path_ipv4": "IPv4",
+        "request_path_ipv6": "IPv6",
+        "request_path_dns_cache_hit": "可能命中作業系統快取（啟發式判斷）",
+        "request_path_dns_cache_miss": (
+            "未顯示為可能命中作業系統快取（啟發式判斷）"
+        ),
+        "request_path_wan_clamped": "<= 0 {unit}（{noise}）",
+        "request_path_probe_noise": "探測雜訊",
+        "request_path_site_tcp": "TCP 連接埠 443",
+        "request_path_router_tcp": "TCP 連接埠 {port}",
+        "request_path_router_icmp": "10 秒 ICMP RTT 後備值",
+        "request_path_method_note": (
+            "方法：網站 RTT 使用 {site}；路由器 RTT 使用 {router}。"
+            "由兩種不同探測方式推算的路由器至網站數值只供參考，並非精確值。"
+        ),
+        "request_path_timestamp_hko": "香港天文台（HKO）",
+        "request_path_timestamp_local": "本機",
+        "request_path_timestamp_note": (
+            "這些數值屬於本次記錄；時間戳來源為 {source}：{timestamp}。"
+        ),
         "mode_1min": "記錄 1 分鐘",
         "mode_2min": "記錄 2 分鐘",
         "mode_manual": "手動",
@@ -375,6 +481,17 @@ TRANSLATIONS: dict[str, dict[str, str]] = {
             "可靠性：遺失率及探測次數\n"
             "在早上 7:00 的情況下，可靠性與穩定性比單純速度更重要，"
             "應優先留意這兩方面。"
+        ),
+        "help_request_path_title": "請求路徑",
+        "help_request_path_body": (
+            "按下開始至路由器顯示首次探測回覆的時間，就是「按下開始 -> 路由器」；"
+            "DNS 解析會顯示主機名稱解析時間、IP 位址及位址系列。「路由器 -> 網站"
+            "（廣域網）」按 RTT_wan = RTT_site - RTT_router 計算；結果小於或等於"
+            "零時會以 0 顯示，並標示為探測雜訊。單程延遲可用 RTT/2 估算，但這"
+            "並非實測，而且假設來回路徑對稱。ICMP 與 TCP 探測可能經過路由器內"
+            "不同處理路徑，因此路由器數值及廣域網差值只供參考，並非精確值。"
+            "路由器可能過濾 TCP 探測連接埠；若 TCP 探測不可用，程式會改用 10 秒"
+            "ICMP RTT 後備值。DNS 通常命中作業系統快取，因此接近 0 的解析時間屬正常。"
         ),
         "rtt_benchmarks_title": "一般往返時間基準",
         "rtt_range_best": "最佳（< 20 毫秒）",
@@ -482,6 +599,7 @@ TRANSLATIONS: dict[str, dict[str, str]] = {
             "VPN 或路由變更可能造成此情況。"
         ),
         "section_assessment": "網絡評估",
+        "section_request_path": "請求路徑",
         "section_strengths": "優點",
         "section_weaknesses": "弱點",
         "section_suggestions": "改善建議",

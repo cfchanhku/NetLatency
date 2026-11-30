@@ -2,7 +2,25 @@
 
 All notable changes to this project are documented here. This project follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
-Version: 1.20.3
+Version: 1.21.0
+
+## [1.21.0] - 2026-11-30
+
+### Added
+
+- Added pure path-metric helpers and three per-run measurements: Click -> Router time, DNS resolution time/IP/family, and Router -> Site (WAN) delta from matched probes
+- Added the bilingual Request Path panel, a Request Path report section, and Help content describing the measurements and their limitations
+
+### Changed
+
+- Latest now excludes DNS lookup time because DNS is measured separately
+- Bounded hostname resolution and added a per-interval TCP router probe without moving network work onto the Tk main thread
+- Switched the Windows build to a folder-style bundle to avoid one-file extraction failures in restricted temporary directories
+
+### Fixed
+
+- Cancel pending queue-poll and startup gateway-discovery callbacks when the window closes
+- Report clamped non-positive WAN deltas as probe noise instead of displaying a negative value
 
 ## [1.20.3] - 2026-11-27
 

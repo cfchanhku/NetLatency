@@ -1,5 +1,6 @@
 import socket
 import subprocess
+import threading
 
 import lan_diag
 
@@ -212,6 +213,75 @@ def test_ping_host_uses_windows_command_and_fails_closed(monkeypatch):
     assert lan_diag.ping_host("192.168.1.1") == lan_diag.summarize_rtts(
         [], 100.0
     )
+
+
+def test_ping_once_uses_single_bounded_platform_probe(monkeypatch):
+    calls = []
+
+    def fake_run(args, **kwargs):
+        calls.append((args, kwargs))
+        return _process_result(
+            "Reply from 192.168.1.1: bytes=32 time=2ms TTL=64\n"
+        )
+
+    monkeypatch.setattr(lan_diag.sys, "platform", "win32")
+    monkeypatch.setattr(lan_diag.subprocess, "run", fake_run)
+
+    assert lan_diag.ping_once("192.168.1.1", timeout=1.5) == 2.0
+    assert calls == [
+        (
+            ["ping", "-n", "1", "-w", "2000", "192.168.1.1"],
+            {
+                "capture_output": True,
+                "text": True,
+                "timeout": 1.5,
+                "creationflags": getattr(
+                    lan_diag.subprocess, "CREATE_NO_WINDOW", 0x08000000
+                ),
+            },
+        )
+    ]
+
+
+def test_ping_once_kills_subprocess_when_stopped(monkeypatch):
+    stop_event = threading.Event()
+    processes = []
+
+    class FakeProcess:
+        returncode = None
+
+        def __init__(self):
+            self.killed = False
+            self.calls = 0
+
+        def communicate(self, timeout):
+            self.calls += 1
+            if self.calls == 1:
+                stop_event.set()
+                raise subprocess.TimeoutExpired("ping", timeout)
+            return "", ""
+
+        def kill(self):
+            self.killed = True
+            self.returncode = -9
+
+    def fake_popen(*_args, **_kwargs):
+        process = FakeProcess()
+        processes.append(process)
+        return process
+
+    monkeypatch.setattr(lan_diag.sys, "platform", "win32")
+    monkeypatch.setattr(lan_diag.subprocess, "Popen", fake_popen)
+
+    assert (
+        lan_diag.ping_once(
+            "192.168.1.1",
+            timeout=2.0,
+            stop_event=stop_event,
+        )
+        is None
+    )
+    assert processes[0].killed
 
 
 def test_parse_traceroute_macos_and_windows_fixtures():

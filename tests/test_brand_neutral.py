@@ -61,6 +61,21 @@ def test_build_report_is_brand_neutral(monkeypatch):
         "ntp_failures": 0,
         "last_hko_time": "2026-11-26 09:00:00.000",
         "hko_source_status": "ok",
+        "request_path": {
+            "click_to_router_ms": 8.5,
+            "dns_ms": 0.4,
+            "dns_ip": "203.0.113.8",
+            "dns_family": "ipv4",
+            "dns_cache_hit": True,
+            "wan_ms": 11.0,
+            "wan_clamped": False,
+            "wan_estimated": False,
+            "wan_source": "tcp",
+            "router_probe_method": "tcp",
+            "router_probe_port": 443,
+            "timestamp": "2026-11-26 09:00:00.000",
+            "timestamp_source": "hko",
+        },
     }
     lan = {
         "gateway_ip": "192.168.1.1",

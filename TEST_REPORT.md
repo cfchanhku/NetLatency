@@ -1,44 +1,75 @@
 # QA Test Report
 
-**Version:** 1.20.2  
-**Date:** 2026-11-26
+**Version:** 1.21.0
+**Date:** 2026-11-30
 
 ## Automated Results
 
-Compilation command: `.venv/bin/python -m py_compile *.py tests/*.py` —
-**PASS**.
+Compilation check: all 28 top-level and test Python files compiled with
+`py_compile` — **PASS**.
 
-Test command: `.venv/bin/python -m pytest tests/ -v` — **220 passed, 0
-failed, 0 skipped**.
+Test command: `python -m pytest tests -q` — **279 passed, 0 failed,
+1 skipped**. The Tcl/Tk GUI case in `test_pulse.py` skipped after Tcl could
+not load `init.tcl` during the full-suite run. The focused panel geometry and
+pulse lifecycle tests passed when run separately with the packaged Tcl/Tk
+resources. Network-related tests use mocks and do not perform live DNS, TCP,
+ICMP, NTP, subprocess, or HTTP requests.
 
 | Test module | Result |
 |---|---:|
 | `test_advice.py` | 20 passed |
-| `test_app_state.py` | 37 passed |
+| `test_app_state.py` | 45 passed |
 | `test_brand_neutral.py` | 3 passed |
 | `test_chart.py` | 43 passed |
 | `test_hko_clock.py` | 5 passed |
 | `test_host_resolve.py` | 16 passed |
-| `test_i18n.py` | 23 passed |
-| `test_lan_diag.py` | 15 passed |
+| `test_i18n.py` | 25 passed |
+| `test_lan_diag.py` | 17 passed |
 | `test_lan_panel.py` | 4 passed |
-| `test_monitor.py` | 4 passed |
+| `test_monitor.py` | 18 passed |
 | `test_ntp_status.py` | 17 passed |
-| `test_pulse.py` | 4 passed |
-| `test_report.py` | 19 passed |
+| `test_pathmetrics.py` | 31 passed |
+| `test_pulse.py` | 3 passed, 1 skipped |
+| `test_report.py` | 22 passed |
 | `test_rtt_benchmarks.py` | 4 passed |
 | `test_time_format.py` | 3 passed |
 | `test_version.py` | 3 passed |
-| **Total** | **220 passed** |
+| **Total** | **279 passed, 1 skipped** |
 
-No new test module was added for the Host indicator release; its guarded Tk
-coverage is in the existing `test_app_state.py`. The version test confirms
-the release version and its architecture/changelog references are consistent.
+The version and brand-neutral modules also passed in a focused run (6 tests).
+The version test confirms the release version and its architecture/changelog
+references are consistent.
 
 ## Manual Checklist
 
-The app was not manually operated in a live window for this QA run. Items
-below distinguish test coverage from visual checks that need a live GUI.
+The source GUI was launched with `example.com` at a 480 × 640 px client size
+(496 × 679 px outer window); the language toggle was exercised. The built
+executable was also launched once and opened the same-sized window without
+the temporary-directory error. Its accessibility tree exposed unlabeled
+groups and screenshot capture was unavailable, so no live readings or visual
+clipping judgment could be recorded.
+
+### Request Path panel
+
+| Check | Result |
+|---|---|
+| English and Traditional Chinese labels and values at 480 × 640 | Automated font-width and geometry assertions passed; visual inspection unavailable |
+| Pending -> DNS/router/WAN values | Automated queue/state transition assertions passed; live values were not readable |
+| Stop retains the last values | Automated state assertion passed; not visually inspected |
+| Reset restores placeholders and clears values | Automated state assertion passed; not visually inspected |
+| Built executable opens with the panel in the 480 × 640 client area | Launch succeeded at the target client size; visual panel content was not inspectable |
+
+### Per-run diagnostics
+
+- **Programmatically verified:** DNS lookup runs off-thread with a bounded
+  wait, the resolved IP is queued to the UI, router probes are paired with
+  site probes, and their RTT difference is averaged for display and reports.
+- **Programmatically verified:** English and Traditional Chinese Request Path
+  labels and values fit at 480 × 640 px, with the chart retaining at least
+  120 px.
+- **Not manually verified:** live Click -> Router, DNS, WAN, Latest, Average,
+  and Gateway RTT values; the running window's text and screenshot were not
+  available to the inspection tool.
 
 ### Host active indicator
 
@@ -79,9 +110,10 @@ below distinguish test coverage from visual checks that need a live GUI.
   rather than a full-field fill. This is by design, not a defect. The halo
   fallback is implemented unconditionally; the actual macOS rendering was
   not visually inspected during this run.
-- Windows was unavailable for visual inspection. The implementation supplies
-  the yellow ttk field style and the same 2 px Frame halo, but its rendered
-  appearance was not verified on Windows.
+- Although the app and built executable launched on Windows, screenshot
+  capture was unavailable and the Tk accessibility tree exposed no widget
+  labels. The panel's rendered appearance and clipping were therefore not
+  visually verified on Windows.
 - The field intentionally stays yellow when focus moves elsewhere until
   Reset, Stop, timed auto-stop, or window close. It is a lifecycle indicator,
   not a focus indicator.
@@ -96,6 +128,12 @@ below distinguish test coverage from visual checks that need a live GUI.
   bias.
 - The Hong Kong RTT note is regional context, not a guarantee for every local
   server.
+- Router TCP ports may be filtered; the 10-second ICMP RTT is an indicative
+  fallback, and TCP/ICMP probes can take different router paths. A
+  non-positive WAN delta is shown as probe noise. Any one-way value is only
+  RTT/2 under a symmetric-path assumption; the ICMP timer has an approximately
+  1 ms floor. Near-zero DNS time is consistent with an OS cache hit but cannot
+  prove one. These measurements do not predict booking or queue outcomes.
 
 ## Traditional Chinese Benchmark Strings
 
@@ -113,4 +151,4 @@ below distinguish test coverage from visual checks that need a live GUI.
 ## Version Consistency
 
 `version.py`, the `Version:` header in `architecture.md`, and the
-`changelog.md` release entry all specify **1.20.2**.
+`changelog.md` release entry all specify **1.21.0**.

@@ -48,6 +48,25 @@ def _report_meta():
         "ntp_failures": 1,
         "last_hko_time": "2026-11-25 18:29:30.000",
         "hko_source_status": "stale",
+        "click_router_s": 0.72,
+        "dns_resolve_s": 0.034,
+        "dns_ip": "203.0.113.8",
+        "router_site_wan_ms": 11.5,
+        "request_path": {
+            "click_to_router_ms": 25.75,
+            "dns_ms": 0.6,
+            "dns_ip": "203.0.113.8",
+            "dns_family": "ipv4",
+            "dns_cache_hit": True,
+            "wan_ms": 11.5,
+            "wan_clamped": False,
+            "wan_estimated": False,
+            "wan_source": "tcp",
+            "router_probe_method": "tcp",
+            "router_probe_port": 443,
+            "timestamp": "2026-11-25 18:29:30.000",
+            "timestamp_source": "hko",
+        },
     }
 
 
@@ -106,6 +125,12 @@ def test_build_report_contains_summary_and_one_row_per_sample(monkeypatch):
     assert f"{i18n.t('report_ntp_failures')}: 1" in text
     assert f"{i18n.t('report_duration_requested')}: 60.0 s" in text
     assert f"{i18n.t('report_duration_actual')}: 58.4 s" in text
+    assert f"{i18n.t('run_click_router_label')}: 0.720 s" in text
+    assert (
+        f"{i18n.t('run_dns_resolve_label')}: 0.034 s · 203.0.113.8"
+        in text
+    )
+    assert f"{i18n.t('run_router_site_wan_label')}: 11.50 ms" in text
     assert f"{i18n.t('report_minimum')}: 2.00 ms" in text
     assert f"{i18n.t('report_maximum')}: 20.00 ms" in text
     rows = [line for line in text.splitlines() if line.startswith("| 2026-")]
@@ -136,6 +161,82 @@ def test_build_report_uses_current_language(monkeypatch):
     assert "記錄 1 分鐘" in text
     assert "網絡評估" in text
     assert "沒有記錄到樣本。" in text
+    assert "按下開始 -> 路由器: 0.720秒" in text
+    assert "DNS 解析: 0.034秒 · 203.0.113.8" in text
+    assert "路由器 -> 網站（廣域網）: 11.50毫秒" in text
+
+
+def test_request_path_section_is_after_summary_before_assessment(monkeypatch):
+    monkeypatch.setattr(i18n, "_current", "en")
+
+    text = build_report(_report_meta(), [])
+
+    assert (
+        text.index("## Summary")
+        < text.index("## Request Path")
+        < text.index("## Assessment")
+    )
+    assert "CLICK -> ROUTER: 25.75 ms (click to first router reply)" in text
+    assert (
+        "DNS RESOLVE: 0.60 ms · 203.0.113.8 (IPv4) · "
+        "likely OS cache hit (heuristic)"
+    ) in text
+    assert "ROUTER -> SITE (WAN): 11.50 ms (estimate)" in text
+    assert "router RTT uses TCP port 443" in text
+    assert "indicative, not exact" in text
+    assert (
+        "timestamp basis: HKO, 2026-11-25 18:29:30.000" in text
+    )
+
+
+def test_request_path_section_uses_traditional_chinese(monkeypatch):
+    monkeypatch.setattr(i18n, "_current", "zh_HK")
+
+    text = build_report(_report_meta(), [])
+
+    assert "## 請求路徑" in text
+    assert "按下開始 -> 路由器: 25.75 毫秒（按下開始至首次收到路由器回覆）" in text
+    assert "DNS 解析: 0.60 毫秒 · 203.0.113.8（IPv4）· 可能命中作業系統快取" in text
+    assert "路由器 -> 網站（廣域網）: 11.50 毫秒（估算）" in text
+    assert "網站 RTT 使用 TCP 連接埠 443" in text
+    assert "只供參考，並非精確值" in text
+    assert "時間戳來源為 香港天文台（HKO）" in text
+
+
+def test_request_path_missing_data_and_clamped_wan_are_localized(
+    monkeypatch,
+):
+    monkeypatch.setattr(i18n, "_current", "en")
+    meta = _report_meta()
+    meta["request_path"] = {
+        "click_to_router_ms": None,
+        "dns_ms": None,
+        "dns_ip": None,
+        "dns_family": None,
+        "wan_ms": 0.0,
+        "wan_clamped": True,
+        "wan_estimated": True,
+        "wan_source": "tcp",
+        "router_probe_method": "tcp",
+        "router_probe_port": 443,
+        "timestamp_source": "local",
+        "timestamp": "2026-11-25 18:30:00.000",
+    }
+
+    text = build_report(meta, [])
+    section = text.split("## Request Path", 1)[1].split(
+        "## Assessment", 1
+    )[0]
+    assert "CLICK -> ROUTER: N/A (click to first router reply)" in section
+    assert "DNS RESOLVE: N/A · N/A (N/A) · N/A" in section
+    assert "ROUTER -> SITE (WAN): <= 0 ms (probe noise) (estimate)" in section
+    assert "timestamp basis: local, 2026-11-25 18:30:00.000" in section
+    assert "None" not in section
+
+    monkeypatch.setattr(i18n, "_current", "zh_HK")
+    text = build_report(meta, [])
+    assert "<= 0 毫秒（探測雜訊）（估算）" in text
+    assert "不適用" in text
 
 
 def _lan_data():

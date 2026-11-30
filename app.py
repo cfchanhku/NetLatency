@@ -4,6 +4,7 @@ from __future__ import annotations
 
 from collections.abc import Callable
 from datetime import datetime, timedelta, timezone
+import math
 import queue
 import sys
 import threading
@@ -18,6 +19,7 @@ import advice
 import i18n
 import lan_diag
 import monitor
+import pathmetrics
 import pulse
 import report
 from monitor import (
@@ -146,6 +148,9 @@ class LatencyApp:
         self._gateway_rtt_samples_lock = threading.Lock()
         self._gateway_discovery_thread: threading.Thread | None = None
         self._gateway_discovery_pending = False
+        self._gateway_discovery_job: str | None = None
+        self._closing = False
+        self._poll_queue_job: str | None = None
         self._flash_job: str | None = None
         self._pips_job: str | None = None
         self._flash_on = True
@@ -174,6 +179,17 @@ class LatencyApp:
         self._record_mode = report.MODE_MANUAL
         self._record_host = ""
         self._record_interval = 2
+        self._run_started_monotonic: float | None = None
+        self._click_monotonic: float | None = None
+        self._path_generation = 0
+        self._path_metrics: dict[str, object] = {}
+        self._reset_path_metrics()
+        self._run_click_router_s: float | None = None
+        self._run_dns_resolve_s: float | None = None
+        self._run_dns_ip: str | None = None
+        self._run_wan_delta_sum = 0.0
+        self._run_wan_delta_count = 0
+        self._run_router_site_wan_ms: float | None = None
         self._record_requested_duration: float | None = None
         self._auto_stop_job: str | None = None
         self._run_ntp_successes = 0
@@ -203,6 +219,13 @@ class LatencyApp:
         )
         self._gateway_line_var = tk.StringVar(value="")
         self._gateway_rtt_line_var = tk.StringVar(value="")
+        self._path_diagnostics_line_var = tk.StringVar(value="")
+        self._dns_resolve_line_var = tk.StringVar(value="")
+        self._path_click_router_var = tk.StringVar(
+            value=i18n.t("path_pending")
+        )
+        self._path_dns_var = tk.StringVar(value=i18n.t("path_pending"))
+        self._path_wan_var = tk.StringVar(value=i18n.t("path_pending"))
         self._verdict_var = tk.StringVar(value=i18n.t("verdict_pending"))
         self._hko_offset: float | None = None
         self._ntp_consecutive_failures = 0
@@ -225,16 +248,18 @@ class LatencyApp:
 
         self._build_widgets()
         self.root.protocol("WM_DELETE_WINDOW", self._on_close)
-        self.root.after(200, self._poll_queue)
-        self.root.after(100, self._start_gateway_discovery)
+        self._poll_queue_job = self.root.after(200, self._poll_queue)
+        self._gateway_discovery_job = self.root.after(
+            100, self._start_gateway_discovery_after
+        )
         self.retranslate_ui()
 
     def _build_widgets(self) -> None:
-        content = ttk.Frame(self.root, padding=12)
+        content = ttk.Frame(self.root, padding=2)
         content.pack(fill="both", expand=True)
 
         header = ttk.Frame(content)
-        header.pack(fill="x", pady=(0, 10))
+        header.pack(fill="x", pady=(0, 2))
         self.lang_button = ttk.Button(
             header,
             text="",
@@ -254,7 +279,7 @@ class LatencyApp:
         self.subtitle_label.pack(anchor="w")
 
         mode_row = ttk.Frame(content)
-        mode_row.pack(fill="x", pady=(0, 8))
+        mode_row.pack(fill="x", pady=(0, 2))
         for mode in self._mode_label_keys:
             button = ttk.Radiobutton(
                 mode_row,
@@ -266,7 +291,7 @@ class LatencyApp:
             self._mode_buttons[mode] = button
 
         controls = ttk.Frame(content)
-        controls.pack(fill="x", pady=(0, 10))
+        controls.pack(fill="x", pady=(0, 2))
         controls.columnconfigure(1, weight=1)
         self.host_label = ttk.Label(controls, text="")
         self.host_label.grid(row=0, column=0, sticky="w")
@@ -312,7 +337,7 @@ class LatencyApp:
         )
 
         button_row = ttk.Frame(content)
-        button_row.pack(fill="x", pady=(0, 10))
+        button_row.pack(fill="x", pady=(0, 2))
         button_row.columnconfigure(1, weight=1)
         self.reset_button = ttk.Button(
             button_row, text="", command=self._reset
@@ -325,11 +350,11 @@ class LatencyApp:
         )
         self.start_button.grid(row=0, column=1, sticky="ew")
 
-        self.metrics_frame = ttk.LabelFrame(content, text="", padding=8)
-        self.metrics_frame.pack(fill="x", pady=(0, 10))
+        self.metrics_frame = ttk.LabelFrame(content, text="", padding=5)
+        self.metrics_frame.pack(fill="x", pady=(0, 4))
         metrics_header = ttk.Frame(self.metrics_frame)
         metrics_header.grid(
-            row=0, column=0, columnspan=2, sticky="ew", pady=(0, 4)
+            row=0, column=0, columnspan=2, sticky="ew", pady=(0, 2)
         )
         self.metrics_heading_label = ttk.Label(
             metrics_header, text="", style="TLabelframe.Label"
@@ -381,7 +406,7 @@ class LatencyApp:
             row, column = divmod(index, 2)
             row += 1
             cell = ttk.Frame(self.metrics_frame)
-            cell.grid(row=row, column=column, sticky="w", padx=4, pady=3)
+            cell.grid(row=row, column=column, sticky="w", padx=4, pady=1)
             label_widget = ttk.Label(cell, text="")
             label_widget.pack(side="left")
             self.metric_labels[key] = label_widget
@@ -402,7 +427,7 @@ class LatencyApp:
         self.metrics_frame.columnconfigure(1, weight=1)
 
         time_panel = ttk.Frame(content)
-        time_panel.pack(anchor="w", pady=(0, 8))
+        time_panel.pack(anchor="w", pady=(0, 2))
         self.time_prefix_label = ttk.Label(time_panel, text="")
         self.time_prefix_label.pack(side="left")
         self.time_value_label = ttk.Label(
@@ -410,8 +435,8 @@ class LatencyApp:
         )
         self.time_value_label.pack(side="left", padx=(4, 0))
 
-        self.lan_frame = ttk.LabelFrame(content, text="", padding=(8, 3))
-        self.lan_frame.pack(fill="x", pady=(0, 8))
+        self.lan_frame = ttk.LabelFrame(content, text="", padding=(6, 1))
+        self.lan_frame.pack(fill="x", pady=(0, 2))
         self.lan_frame.columnconfigure(0, weight=1)
         self.gateway_line_label = ttk.Label(
             self.lan_frame,
@@ -428,6 +453,58 @@ class LatencyApp:
             font=self._ui_font(9, "bold"),
         )
         self.gateway_rtt_line_label.grid(row=1, column=0, sticky="w")
+        self.path_diagnostics_line_label = ttk.Label(
+            self.lan_frame,
+            textvariable=self._path_diagnostics_line_var,
+            anchor="w",
+            font=self._ui_font(8),
+            wraplength=430,
+        )
+        self.path_diagnostics_line_label.grid(row=2, column=0, sticky="w")
+        self.dns_resolve_line_label = ttk.Label(
+            self.lan_frame,
+            textvariable=self._dns_resolve_line_var,
+            anchor="w",
+            font=self._ui_font(8),
+            wraplength=430,
+        )
+        self.dns_resolve_line_label.grid(row=3, column=0, sticky="w")
+        self.path_frame = ttk.LabelFrame(
+            content,
+            text="",
+            padding=(4, 0),
+        )
+        self.path_frame.pack(fill="x", pady=(0, 0))
+        self.path_frame.columnconfigure(1, weight=1)
+        path_rows = (
+            ("click_router", "path_click_router", self._path_click_router_var),
+            ("dns", "path_dns", self._path_dns_var),
+            ("wan", "path_wan", self._path_wan_var),
+        )
+        self._path_label_keys = {
+            name: label_key
+            for name, label_key, _value_var in path_rows
+        }
+        self.path_labels: dict[str, ttk.Label] = {}
+        self.path_value_labels: dict[str, ttk.Label] = {}
+        for row, (name, _label_key, value_var) in enumerate(path_rows):
+            label = ttk.Label(
+                self.path_frame,
+                text="",
+                anchor="w",
+                font=self._ui_font(9),
+            )
+            label.grid(row=row, column=0, sticky="w", padx=(0, 6))
+            value_label = ttk.Label(
+                self.path_frame,
+                textvariable=value_var,
+                anchor="w",
+                font=self._ui_font(9),
+                wraplength=330,
+            )
+            value_label.grid(row=row, column=1, sticky="w")
+            self.path_labels[name] = label
+            self.path_value_labels[name] = value_label
         self.verdict_label = ttk.Label(
             content,
             textvariable=self._verdict_var,
@@ -435,7 +512,7 @@ class LatencyApp:
             font=self._ui_font(9),
             foreground="#666666",
         )
-        self.verdict_label.pack(anchor="w", pady=(0, 8))
+        self.verdict_label.pack(anchor="w", pady=(0, 1))
 
         self.chart_canvas = tk.Canvas(
             content,
@@ -444,11 +521,11 @@ class LatencyApp:
             highlightbackground="#cccccc",
             height=120,
         )
-        self.chart_canvas.pack(fill="both", expand=True, pady=(0, 8))
+        self.chart_canvas.pack(fill="both", expand=True, pady=(0, 1))
         self.chart_canvas.bind("<Configure>", self._schedule_chart_redraw)
 
         footer = ttk.Frame(content)
-        footer.pack(fill="x", pady=(0, 4))
+        footer.pack(fill="x", pady=(0, 1))
         self.help_button = ttk.Button(
             footer,
             text="",
@@ -511,6 +588,10 @@ class LatencyApp:
             foreground="#666666",
         )
         self.verdict_label.configure(font=self._ui_font(9))
+        for label in self.path_labels.values():
+            label.configure(font=self._ui_font(9))
+        for label in self.path_value_labels.values():
+            label.configure(font=self._ui_font(9))
         self.metric_value_labels["average"].configure(
             font=self._ui_font(10, "bold")
         )
@@ -600,6 +681,8 @@ class LatencyApp:
             button.configure(text=i18n.t(self._mode_label_keys[mode]))
         self.lan_frame.configure(text=i18n.t("lan_panel_title"))
         self._refresh_local_network_panel()
+        self._refresh_run_diagnostics()
+        self._refresh_path_panel()
         self._render_assessment()
         self.reset_button.configure(text=i18n.t("reset_button"))
         self.help_button.configure(text=i18n.t("help"))
@@ -700,6 +783,189 @@ class LatencyApp:
         self._gateway_rtt_line_var.set(
             format_gateway_rtt_line(self._gateway_rtt, i18n.t)
         )
+
+    def _refresh_run_diagnostics(self) -> None:
+        unavailable = i18n.t("run_diag_unavailable")
+        click_value = (
+            unavailable
+            if self._run_click_router_s is None
+            else i18n.t("run_click_router_value").format(
+                value=self._run_click_router_s,
+                unit=i18n.t("report_seconds_unit"),
+            )
+        )
+        if self._run_dns_resolve_s is None or self._run_dns_ip is None:
+            dns_value = unavailable
+        else:
+            dns_value = i18n.t("run_dns_resolve_value").format(
+                duration=self._run_dns_resolve_s,
+                unit=i18n.t("report_seconds_unit"),
+                ip=self._run_dns_ip,
+            )
+        wan_value = (
+            unavailable
+            if self._run_router_site_wan_ms is None
+            else i18n.t("run_router_site_wan_value").format(
+                value=self._run_router_site_wan_ms,
+                unit=i18n.t("report_ms_unit"),
+            )
+        )
+        click_line = i18n.t("run_diag_label_value").format(
+            label=i18n.t("run_click_router_label"),
+            value=click_value,
+        )
+        wan_line = i18n.t("run_diag_label_value").format(
+            label=i18n.t("run_router_site_wan_label"),
+            value=wan_value,
+        )
+        self._path_diagnostics_line_var.set(
+            i18n.t("run_diag_pair").format(
+                click=click_line,
+                wan=wan_line,
+            )
+        )
+        self._dns_resolve_line_var.set(
+            i18n.t("run_diag_label_value").format(
+                label=i18n.t("run_dns_resolve_label"),
+                value=dns_value,
+            )
+        )
+
+    def _format_path_ms(self, value: object) -> str | None:
+        formatted = pathmetrics.format_ms(value, digits=1)
+        if formatted is None:
+            return None
+        number = formatted[:-3] if formatted.endswith(" ms") else formatted
+        return i18n.t("path_ms_format").format(
+            value=number,
+            unit=i18n.t("report_ms_unit"),
+        )
+
+    def _set_path_wan(
+        self,
+        site_rtt_ms: object,
+        router_rtt_ms: object,
+        source: str | None,
+        monotonic_value: object,
+    ) -> None:
+        result = pathmetrics.compute_wan_rtt(
+            site_rtt_ms
+            if isinstance(site_rtt_ms, (int, float))
+            else None,
+            router_rtt_ms
+            if isinstance(router_rtt_ms, (int, float))
+            else None,
+        )
+        self._path_metrics.update(
+            wan_ms=result["wan_ms"],
+            wan_clamped=result["clamped"],
+            wan_available=result["available"],
+            wan_source=source if result["available"] else None,
+            wan_estimated=(
+                bool(result["clamped"]) or source == "icmp"
+                if result["available"]
+                else False
+            ),
+            wan_monotonic=(
+                float(monotonic_value)
+                if isinstance(monotonic_value, (int, float))
+                and math.isfinite(float(monotonic_value))
+                else None
+            ),
+        )
+
+    def _use_path_icmp_fallback(self) -> None:
+        if (
+            self._gateway_rtt is None
+            or not self._path_metrics.get("icmp_rtt_received")
+            or self._path_metrics.get("router_probe_rtt_ms") is not None
+        ):
+            return
+        self._set_path_wan(
+            self._path_metrics.get("latest_site_rtt_ms"),
+            self._gateway_rtt.get("avg"),
+            "icmp",
+            self._path_metrics.get("icmp_rtt_monotonic"),
+        )
+
+    def _refresh_path_panel(self) -> None:
+        if not hasattr(self, "path_frame"):
+            return
+        self.path_frame.configure(text=i18n.t("path_panel_title"))
+        for name, key in self._path_label_keys.items():
+            self.path_labels[name].configure(text=i18n.t(key))
+
+        pending = i18n.t("path_pending")
+        unavailable = i18n.t("path_unavailable")
+        click_value = pending
+        dns_value = pending
+        wan_value = pending
+        metrics = self._path_metrics
+
+        if metrics.get("run_started"):
+            click_ms = self._format_path_ms(
+                metrics.get("click_to_router_ms")
+            )
+            if click_ms is not None:
+                click_value = i18n.t("path_click_router_value").format(
+                    value=click_ms
+                )
+            elif (
+                metrics.get("router_probe_received")
+                or (
+                    metrics.get("gateway_discovered")
+                    and not metrics.get("gateway_available")
+                )
+            ):
+                click_value = unavailable
+
+            if metrics.get("dns_received"):
+                dns_ms = self._format_path_ms(metrics.get("dns_ms"))
+                dns_ip = pathmetrics.format_ip(metrics.get("dns_ip"))
+                if dns_ms is None or dns_ip is None:
+                    dns_value = unavailable
+                else:
+                    cache_marker = (
+                        i18n.t("path_cached_marker")
+                        if pathmetrics.is_likely_dns_cache_hit(
+                            metrics.get("dns_ms")
+                        )
+                        else ""
+                    )
+                    dns_value = i18n.t("path_dns_value").format(
+                        duration=dns_ms,
+                        ip=dns_ip,
+                        cache_marker=cache_marker,
+                    )
+
+            wan_ms = (
+                self._format_path_ms(metrics.get("wan_ms"))
+                if metrics.get("wan_available")
+                else None
+            )
+            if wan_ms is not None:
+                estimate = (
+                    i18n.t("path_estimate_marker")
+                    if metrics.get("wan_estimated")
+                    else ""
+                )
+                wan_value = i18n.t("path_wan_value").format(
+                    value=wan_ms,
+                    estimate=estimate,
+                )
+            elif (
+                metrics.get("router_probe_received")
+                or metrics.get("icmp_rtt_received")
+                or (
+                    metrics.get("gateway_discovered")
+                    and not metrics.get("gateway_available")
+                )
+            ):
+                wan_value = unavailable
+
+        self._path_click_router_var.set(click_value)
+        self._path_dns_var.set(dns_value)
+        self._path_wan_var.set(wan_value)
 
     def _render_assessment(self) -> None:
         if self._assessment_rating is None:
@@ -1334,6 +1600,7 @@ class LatencyApp:
             ("help_loss_title", "help_loss_body"),
             ("help_probes_title", "help_probes_body"),
             ("help_together_title", "help_together_body"),
+            ("help_request_path_title", "help_request_path_body"),
         )
         family = self._ui_font()[0]
         text_widget.configure(state="normal", font=self._ui_font())
@@ -1403,6 +1670,10 @@ class LatencyApp:
             daemon=True,
         )
         self._gateway_discovery_thread.start()
+
+    def _start_gateway_discovery_after(self) -> None:
+        self._gateway_discovery_job = None
+        self._start_gateway_discovery()
 
     def _gateway_discovery_worker(self) -> None:
         gateway = lan_diag.get_default_gateway()
@@ -1484,6 +1755,8 @@ class LatencyApp:
             self._host_entry.focus_set()
 
     def _start_monitoring(self) -> None:
+        self._click_monotonic = time.perf_counter()
+        start_requested_at = time.monotonic()
         self._cancel_shortcut_job()
         self._maybe_expand_shortcut()
         if self._worker_thread is not None and self._worker_thread.is_alive():
@@ -1507,6 +1780,7 @@ class LatencyApp:
             return
         self._interval_var.set(str(interval))
 
+        self._path_generation += 1
         if self._gateway_ip is None:
             self._start_gateway_discovery()
 
@@ -1518,7 +1792,10 @@ class LatencyApp:
         self._record_host = host
         self._record_interval = interval
         self._record_requested_duration = duration
-        self._record_started = time.monotonic() if duration is not None else None
+        self._run_started_monotonic = start_requested_at
+        self._record_started = (
+            self._run_started_monotonic if duration is not None else None
+        )
         with self._gateway_rtt_samples_lock:
             self._gateway_rtt_samples = []
             self._recording_active = duration is not None
@@ -1531,6 +1808,8 @@ class LatencyApp:
         )
 
         self._reset_stats()
+        self._path_metrics["run_started"] = True
+        self._refresh_path_panel()
         self._stopping = False
         self._stop_event.clear()
         self._running.set()
@@ -1636,6 +1915,8 @@ class LatencyApp:
             report_samples = list(self._record_samples)
             report_lan = self._build_report_lan(gateway_samples)
         # Manual monitoring never opens a report.
+        if self._running.is_set():
+            self._path_generation += 1
         self._running.clear()
         self._stop_event.set()
         self._cancel_animations()
@@ -1681,10 +1962,50 @@ class LatencyApp:
         now = time.monotonic()
         last_success = self._last_ntp_success_monotonic
         ntp_age = None if last_success is None else max(0.0, now - last_success)
+        generated_at = format_timestamp_ms()
+        displayed_time = self._time_value_var.get()
+        use_hko_timestamp = (
+            self._hko_offset is not None
+            and displayed_time
+            and displayed_time != i18n.t("hko_sync_pending")
+        )
+        dns_ms = self._path_metrics.get("dns_ms")
+        dns_cache_hit = (
+            pathmetrics.is_likely_dns_cache_hit(dns_ms)
+            if self._path_metrics.get("dns_received")
+            and isinstance(dns_ms, (int, float))
+            and not isinstance(dns_ms, bool)
+            and pathmetrics.format_ms(dns_ms) is not None
+            else None
+        )
+        request_path = {
+            "click_to_router_ms": self._path_metrics.get(
+                "click_to_router_ms"
+            ),
+            "dns_ms": dns_ms,
+            "dns_ip": self._path_metrics.get("dns_ip"),
+            "dns_family": self._path_metrics.get("dns_family"),
+            "dns_cache_hit": dns_cache_hit,
+            "wan_ms": self._path_metrics.get("wan_ms"),
+            "wan_clamped": self._path_metrics.get("wan_clamped"),
+            "wan_estimated": self._path_metrics.get("wan_estimated"),
+            "wan_source": self._path_metrics.get("wan_source"),
+            "router_probe_method": self._path_metrics.get(
+                "router_probe_method"
+            ),
+            "router_probe_port": self._path_metrics.get(
+                "router_probe_port"
+            ),
+            "timestamp": (
+                displayed_time if use_hko_timestamp else generated_at
+            ),
+            "timestamp_source": "hko" if use_hko_timestamp else "local",
+        }
         return {
             "version": __version__,
             "mode": self._record_mode,
-            "generated_at": format_timestamp_ms(),
+            "generated_at": generated_at,
+            "request_path": request_path,
             "host": self._record_host or i18n.t("lan_unknown"),
             "interval": self._record_interval,
             "requested_duration": self._record_requested_duration,
@@ -1716,6 +2037,10 @@ class LatencyApp:
                 last_success is not None,
                 ntp_age,
             ),
+            "click_router_s": self._run_click_router_s,
+            "dns_resolve_s": self._run_dns_resolve_s,
+            "dns_ip": self._run_dns_ip,
+            "router_site_wan_ms": self._run_router_site_wan_ms,
         }
 
     def _open_report(
@@ -1746,8 +2071,54 @@ class LatencyApp:
         self._assessment_rating = None
         self._assessment_weakness_count = 0
         self._render_assessment()
+        self._run_click_router_s = None
+        self._run_dns_resolve_s = None
+        self._run_dns_ip = None
+        self._run_wan_delta_sum = 0.0
+        self._run_wan_delta_count = 0
+        self._run_router_site_wan_ms = None
+        self._reset_path_metrics()
+        self._refresh_run_diagnostics()
+        self._refresh_path_panel()
         for key, variable in self._metric_vars.items():
             variable.set(self._initial_metric_value(key))
+
+    def _reset_path_metrics(self) -> None:
+        self._path_metrics = {
+            "click_to_router_ms": None,
+            "dns_ms": None,
+            "dns_ip": None,
+            "dns_family": None,
+            "wan_ms": None,
+            "wan_clamped": False,
+            "wan_available": False,
+            "router_probe_rtt_ms": None,
+            "router_probe_method": None,
+            "router_probe_port": None,
+            "click_monotonic": self._click_monotonic,
+            "dns_monotonic": None,
+            "dns_perf_counter": None,
+            "site_probe_monotonic": None,
+            "site_probe_perf_counter": None,
+            "router_probe_monotonic": None,
+            "router_probe_perf_counter": None,
+            "wan_monotonic": None,
+            "dns_error": None,
+            "router_probe_error": None,
+            "run_started": False,
+            "dns_received": False,
+            "gateway_discovered": (
+                self._gateway_ip is not None
+                or not self._gateway_discovery_pending
+            ),
+            "gateway_available": self._gateway_ip is not None,
+            "router_probe_received": False,
+            "latest_site_rtt_ms": None,
+            "icmp_rtt_received": False,
+            "icmp_rtt_monotonic": None,
+            "wan_source": None,
+            "wan_estimated": False,
+        }
 
     def _reset(self) -> None:
         self._cancel_shortcut_job()
@@ -1772,22 +2143,178 @@ class LatencyApp:
             self._set_host_active(False)
 
     def _monitor_worker(self, host: str, interval: int) -> None:
+        path_generation = self._path_generation
         next_time_sync = 0.0
         next_gateway_ping = time.monotonic() + 10.0
         consecutive_failures = self._ntp_consecutive_failures
+        resolved_ip: str | None = None
+        dns_elapsed: float | None = None
+        dns_measured_at: float | None = None
+        first_router_reply_elapsed: float | None = None
+        run_started = self._run_started_monotonic or time.monotonic()
+
+        def publish_dns_result(
+            result: dict[str, object],
+            stats_generation: int,
+        ) -> None:
+            nonlocal resolved_ip, dns_elapsed, dns_measured_at
+            ip = result.get("ip")
+            family = result.get("family")
+            elapsed_ms = result.get("elapsed_ms")
+            measured_at = result.get("measured_at")
+            resolved_ip = ip if isinstance(ip, str) and ip else None
+            dns_elapsed = (
+                float(elapsed_ms) / 1000.0
+                if isinstance(elapsed_ms, (int, float))
+                and math.isfinite(float(elapsed_ms))
+                and elapsed_ms >= 0
+                else None
+            )
+            dns_measured_at = (
+                float(measured_at)
+                if isinstance(measured_at, (int, float))
+                and math.isfinite(float(measured_at))
+                else None
+            )
+            completed_monotonic = (
+                dns_measured_at
+                if dns_measured_at is not None
+                else time.monotonic()
+            )
+            completed_perf_counter = time.perf_counter()
+            self._results.put(
+                {
+                    "type": "dns_result",
+                    "ip": resolved_ip,
+                    "family": family if isinstance(family, str) else None,
+                    "elapsed_ms": (
+                        float(elapsed_ms)
+                        if isinstance(elapsed_ms, (int, float))
+                        and math.isfinite(float(elapsed_ms))
+                        else None
+                    ),
+                    "error": result.get("error"),
+                    "monotonic": completed_monotonic,
+                    "perf_counter": completed_perf_counter,
+                    "generation": path_generation,
+                }
+            )
+            if resolved_ip is not None and dns_elapsed is not None:
+                self._results.put(
+                    {
+                        "type": "dns_resolve",
+                        "elapsed": dns_elapsed,
+                        "ip": resolved_ip,
+                        "generation": stats_generation,
+                    }
+                )
+
+        if not self._running.is_set() or self._stop_event.is_set():
+            return
+        try:
+            initial_dns_result = monitor.resolve_site(host, force=True)
+            if not self._running.is_set() or self._stop_event.is_set():
+                return
+            publish_dns_result(initial_dns_result, self._stats_generation)
+        except Exception as exc:
+            if not self._stop_event.is_set():
+                self._results.put(
+                    {
+                        "type": "dns_result",
+                        "ip": None,
+                        "family": None,
+                        "elapsed_ms": None,
+                        "error": str(exc) or type(exc).__name__,
+                        "monotonic": time.monotonic(),
+                        "perf_counter": time.perf_counter(),
+                        "generation": path_generation,
+                    }
+                )
+
         while self._running.is_set():
             try:
+                if self._stop_event.is_set():
+                    break
                 stats_generation = self._stats_generation
-                latency = measure_tcp_latency(host, DEFAULT_PORT)
+                probe_host = resolved_ip or host
+                latency = measure_tcp_latency(
+                    probe_host,
+                    DEFAULT_PORT,
+                    stop_event=self._stop_event,
+                )
+                site_monotonic = time.monotonic()
+                site_perf_counter = time.perf_counter()
+                if self._stop_event.is_set():
+                    break
+
+                refreshed_dns = monitor.resolve_site(
+                    host,
+                    tcp_succeeded=latency is not None,
+                )
+                refreshed_at = refreshed_dns.get("measured_at")
+                if (
+                    isinstance(refreshed_at, (int, float))
+                    and refreshed_at != dns_measured_at
+                ):
+                    if self._stop_event.is_set():
+                        break
+                    publish_dns_result(refreshed_dns, stats_generation)
+
+                router_rtt = None
+                gateway = self._gateway_ip
+                if (
+                    gateway is not None
+                    and self._running.is_set()
+                    and not self._stop_event.is_set()
+                ):
+                    router_probe = monitor.probe_router_tcp(gateway)
+                    router_monotonic = time.monotonic()
+                    router_perf_counter = time.perf_counter()
+                    if self._stop_event.is_set():
+                        break
+                    self._results.put(
+                        {
+                            "type": "router_probe",
+                            "rtt_ms": router_probe.get("rtt_ms"),
+                            "port": router_probe.get("port"),
+                            "method": router_probe.get("method"),
+                            "monotonic": router_monotonic,
+                            "perf_counter": router_perf_counter,
+                            "site_rtt_ms": latency,
+                            "site_monotonic": site_monotonic,
+                            "site_perf_counter": site_perf_counter,
+                            "error": router_probe.get("error"),
+                            "generation": path_generation,
+                        }
+                    )
+
+                    router_rtt = lan_diag.ping_once(
+                        gateway,
+                        stop_event=self._stop_event,
+                    )
+                    if (
+                        router_rtt is not None
+                        and first_router_reply_elapsed is None
+                    ):
+                        first_router_reply_elapsed = max(
+                            0.0, time.monotonic() - run_started
+                        )
                 self._results.put(
                     {
                         "type": "latency",
                         "value": latency,
                         "generation": stats_generation,
+                        "router_rtt": router_rtt,
+                        "router_first_reply_s": first_router_reply_elapsed,
+                        "dns_elapsed_s": dns_elapsed,
+                        "dns_ip": resolved_ip,
                     }
                 )
 
-                if not self._running.is_set():
+                if (
+                    not self._running.is_set()
+                    or self._stop_event.is_set()
+                ):
                     break
 
                 now = time.monotonic()
@@ -1827,6 +2354,7 @@ class LatencyApp:
                         gateway_rtt = lan_diag.ping_host(
                             gateway,
                             count=4,
+                            stop_event=self._stop_event,
                         )
                         if (
                             self._running.is_set()
@@ -1837,6 +2365,7 @@ class LatencyApp:
                                 {
                                     "type": "gateway_rtt",
                                     "value": gateway_rtt,
+                                    "monotonic": time.monotonic(),
                                 }
                             )
                     now = time.monotonic()
@@ -1850,6 +2379,7 @@ class LatencyApp:
                 break
 
     def _poll_queue(self) -> None:
+        self._poll_queue_job = None
         while True:
             try:
                 result = self._results.get_nowait()
@@ -1871,14 +2401,193 @@ class LatencyApp:
             self._set_stopped_controls()
             self._set_status("status_worker_stopped")
 
-        self.root.after(200, self._poll_queue)
+        if not self._closing:
+            self._poll_queue_job = self.root.after(200, self._poll_queue)
 
     def _apply_result(self, result: dict[str, object]) -> None:
         result_type = result.get("type")
         value = result.get("value")
-        if result_type == "latency":
+        if result_type == "dns_result":
+            if result.get("generation") != self._path_generation:
+                return
+            elapsed_ms = result.get("elapsed_ms")
+            ip = result.get("ip")
+            family = result.get("family")
+            monotonic_value = result.get("monotonic")
+            perf_counter_value = result.get("perf_counter")
+            self._path_metrics.update(
+                dns_ms=(
+                    float(elapsed_ms)
+                    if isinstance(elapsed_ms, (int, float))
+                    and math.isfinite(float(elapsed_ms))
+                    and elapsed_ms >= 0
+                    else None
+                ),
+                dns_received=True,
+                dns_ip=ip if isinstance(ip, str) and ip else None,
+                dns_family=(
+                    family
+                    if family in ("ipv4", "ipv6")
+                    else None
+                ),
+                dns_monotonic=(
+                    float(monotonic_value)
+                    if isinstance(monotonic_value, (int, float))
+                    and math.isfinite(float(monotonic_value))
+                    else None
+                ),
+                dns_perf_counter=(
+                    float(perf_counter_value)
+                    if isinstance(perf_counter_value, (int, float))
+                    and math.isfinite(float(perf_counter_value))
+                    else None
+                ),
+                dns_error=(
+                    result.get("error")
+                    if isinstance(result.get("error"), str)
+                    else None
+                ),
+            )
+            self._refresh_path_panel()
+        elif result_type == "router_probe":
+            if result.get("generation") != self._path_generation:
+                return
+            rtt_ms = result.get("rtt_ms")
+            rtt_value = (
+                float(rtt_ms)
+                if isinstance(rtt_ms, (int, float))
+                and math.isfinite(float(rtt_ms))
+                and rtt_ms >= 0
+                else None
+            )
+            site_rtt_ms = result.get("site_rtt_ms")
+            site_rtt_value = (
+                float(site_rtt_ms)
+                if isinstance(site_rtt_ms, (int, float))
+                and math.isfinite(float(site_rtt_ms))
+                and site_rtt_ms >= 0
+                else None
+            )
+            monotonic_value = result.get("monotonic")
+            perf_counter_value = result.get("perf_counter")
+            site_monotonic = result.get("site_monotonic")
+            site_perf_counter = result.get("site_perf_counter")
+            self._path_metrics.update(
+                router_probe_rtt_ms=rtt_value,
+                router_probe_received=True,
+                router_probe_method=(
+                    result.get("method")
+                    if isinstance(result.get("method"), str)
+                    else None
+                ),
+                router_probe_port=(
+                    result.get("port")
+                    if isinstance(result.get("port"), int)
+                    and not isinstance(result.get("port"), bool)
+                    else None
+                ),
+                router_probe_monotonic=(
+                    float(monotonic_value)
+                    if isinstance(monotonic_value, (int, float))
+                    and math.isfinite(float(monotonic_value))
+                    else None
+                ),
+                router_probe_perf_counter=(
+                    float(perf_counter_value)
+                    if isinstance(perf_counter_value, (int, float))
+                    and math.isfinite(float(perf_counter_value))
+                    else None
+                ),
+                site_probe_monotonic=(
+                    float(site_monotonic)
+                    if isinstance(site_monotonic, (int, float))
+                    and math.isfinite(float(site_monotonic))
+                    else None
+                ),
+                site_probe_perf_counter=(
+                    float(site_perf_counter)
+                    if isinstance(site_perf_counter, (int, float))
+                    and math.isfinite(float(site_perf_counter))
+                    else None
+                ),
+                latest_site_rtt_ms=site_rtt_value,
+                router_probe_error=(
+                    result.get("error")
+                    if isinstance(result.get("error"), str)
+                    else None
+                ),
+            )
+            if rtt_value is not None:
+                self._set_path_wan(
+                    site_rtt_value,
+                    rtt_value,
+                    "tcp",
+                    monotonic_value,
+                )
+            else:
+                self._set_path_wan(
+                    site_rtt_value,
+                    None,
+                    None,
+                    monotonic_value,
+                )
+                self._use_path_icmp_fallback()
+            click_monotonic = self._path_metrics.get("click_monotonic")
+            if (
+                self._path_metrics.get("click_to_router_ms") is None
+                and rtt_value is not None
+                and isinstance(click_monotonic, (int, float))
+                and isinstance(perf_counter_value, (int, float))
+                and math.isfinite(float(click_monotonic))
+                and math.isfinite(float(perf_counter_value))
+            ):
+                self._path_metrics["click_to_router_ms"] = max(
+                    0.0,
+                    (float(perf_counter_value) - float(click_monotonic))
+                    * 1000.0,
+                )
+            self._refresh_path_panel()
+        elif result_type == "latency":
             if result.get("generation") != self._stats_generation:
                 return
+            self._path_metrics["latest_site_rtt_ms"] = (
+                float(value)
+                if isinstance(value, (int, float))
+                and math.isfinite(float(value))
+                and value >= 0
+                else None
+            )
+            if self._path_metrics.get("router_probe_rtt_ms") is None:
+                self._use_path_icmp_fallback()
+            self._refresh_path_panel()
+            first_reply = result.get("router_first_reply_s")
+            if (
+                self._run_click_router_s is None
+                and isinstance(first_reply, (int, float))
+                and first_reply >= 0
+            ):
+                self._run_click_router_s = float(first_reply)
+            dns_elapsed = result.get("dns_elapsed_s")
+            dns_ip = result.get("dns_ip")
+            if (
+                isinstance(dns_elapsed, (int, float))
+                and dns_elapsed >= 0
+                and isinstance(dns_ip, str)
+                and dns_ip
+            ):
+                self._run_dns_resolve_s = float(dns_elapsed)
+                self._run_dns_ip = dns_ip
+            router_rtt = result.get("router_rtt")
+            if (
+                isinstance(value, (int, float))
+                and isinstance(router_rtt, (int, float))
+            ):
+                self._run_wan_delta_sum += float(value) - float(router_rtt)
+                self._run_wan_delta_count += 1
+                self._run_router_site_wan_ms = (
+                    self._run_wan_delta_sum / self._run_wan_delta_count
+                )
+            self._refresh_run_diagnostics()
             if value is None or isinstance(value, (int, float)):
                 self._update_latency(value)
                 latest = None if value is None else float(value)
@@ -1911,6 +2620,20 @@ class LatencyApp:
                         }
                     )
                 self._redraw_chart()
+        elif result_type == "dns_resolve":
+            if result.get("generation") != self._stats_generation:
+                return
+            elapsed = result.get("elapsed")
+            ip = result.get("ip")
+            if (
+                isinstance(elapsed, (int, float))
+                and elapsed >= 0
+                and isinstance(ip, str)
+                and ip
+            ):
+                self._run_dns_resolve_s = float(elapsed)
+                self._run_dns_ip = ip
+                self._refresh_run_diagnostics()
         elif result_type == "hko_sync":
             offset = result.get("offset")
             tx = result.get("tx")
@@ -1947,13 +2670,34 @@ class LatencyApp:
             self._gateway_discovery_pending = False
             gateway = result.get("gateway")
             gateway = gateway if isinstance(gateway, str) else None
-            if gateway != self._gateway_ip:
+            gateway_changed = gateway != self._gateway_ip
+            if gateway_changed:
                 self._gateway_rtt = None
                 self._router_info = None
             self._gateway_ip = gateway
             if gateway is None:
                 self._gateway_rtt = None
                 self._router_info = None
+            if self._path_metrics.get("run_started"):
+                self._path_metrics.update(
+                    gateway_discovered=True,
+                    gateway_available=gateway is not None,
+                )
+                if gateway_changed:
+                    self._path_metrics.update(
+                        router_probe_rtt_ms=None,
+                        router_probe_method=None,
+                        router_probe_port=None,
+                        router_probe_received=False,
+                        icmp_rtt_received=False,
+                        icmp_rtt_monotonic=None,
+                        wan_ms=None,
+                        wan_clamped=False,
+                        wan_available=False,
+                        wan_source=None,
+                        wan_estimated=False,
+                    )
+                self._refresh_path_panel()
             self._refresh_local_network_panel()
         elif result_type == "router_info":
             gateway = result.get("gateway")
@@ -1979,6 +2723,19 @@ class LatencyApp:
         elif result_type == "gateway_rtt":
             if isinstance(value, dict):
                 self._gateway_rtt = value
+                if self._path_metrics.get("run_started"):
+                    monotonic_value = result.get("monotonic")
+                    self._path_metrics.update(
+                        icmp_rtt_received=True,
+                        icmp_rtt_monotonic=(
+                            float(monotonic_value)
+                            if isinstance(monotonic_value, (int, float))
+                            and math.isfinite(float(monotonic_value))
+                            else None
+                        ),
+                    )
+                    self._use_path_icmp_fallback()
+                    self._refresh_path_panel()
                 self._refresh_local_network_panel()
         elif result_type == "error":
             self._set_status("status_worker_error", error=str(value))
@@ -2033,12 +2790,20 @@ class LatencyApp:
         self._update_live_assessment()
 
     def _on_close(self) -> None:
+        self._closing = True
         self._close_empty_host_dialog(focus_host=False)
         self._set_host_active(False)
         self._cancel_shortcut_job()
         self._cancel_auto_stop()
+        if self._poll_queue_job is not None:
+            self.root.after_cancel(self._poll_queue_job)
+            self._poll_queue_job = None
+        if self._gateway_discovery_job is not None:
+            self.root.after_cancel(self._gateway_discovery_job)
+            self._gateway_discovery_job = None
         if self._report_win is not None:
             self._report_win.close()
+        self._path_generation += 1
         self._running.clear()
         self._stop_event.set()
         self._cancel_animations()
@@ -2048,8 +2813,6 @@ class LatencyApp:
         if self._chart_resize_job is not None:
             self.root.after_cancel(self._chart_resize_job)
             self._chart_resize_job = None
-        if self._worker_thread is not None:
-            self._worker_thread.join(timeout=1)
         self.root.destroy()
 
     def run(self) -> None:

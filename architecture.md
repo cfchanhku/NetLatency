@@ -1,6 +1,6 @@
 # Architecture
 
-Version: 1.20.3
+Version: 1.21.0
 
 ## Project Overview
 
@@ -20,6 +20,7 @@ Python, Tkinter, `ntplib`, and PyInstaller; `pytest` is used for development tes
 app.py
 advice.py
 monitor.py
+pathmetrics.py
 report.py
 lan_diag.py
 i18n.py
@@ -44,20 +45,25 @@ tests/
 ├── test_hko_clock.py
 ├── test_app_state.py
 ├── test_advice.py
+├── test_brand_neutral.py
 ├── test_host_resolve.py
 ├── test_chart.py
 ├── test_ntp_status.py
 ├── test_report.py
 ├── test_lan_diag.py
-└── test_pulse.py
+├── test_lan_panel.py
+├── test_pathmetrics.py
+├── test_pulse.py
+└── test_rtt_benchmarks.py
 ```
 
 ## Module Responsibilities
 
-- `app.py`: Tkinter interface, probe controls, result queue polling, chart rendering, recording lifecycle, report window, local network panel, live assessment verdict, and display statistics. The resizable main window defaults to 480 × 640 px.
+- `app.py`: Tkinter interface, probe controls, result queue polling, chart rendering, recording lifecycle, report window, Local Network and Request Path panels, live assessment verdict, and display statistics. The resizable main window defaults to 480 × 640 px.
 - `advice.py`: pure, deterministic threshold grading and assessment-key generation; no Tkinter, I/O, subprocess, or localization dependency.
-- `monitor.py`: measures TCP connection latency, resolves editable host input, and provides HKO NTP offset and time helpers; contains no GUI code.
-- `report.py`: Tk-free recording mode, localized plain-text report helpers, and LAN RTT aggregation.
+- `monitor.py`: measures site TCP latency and bounded DNS/router TCP probes, caches resolved site addresses, and provides HKO NTP offset and time helpers; contains no GUI code.
+- `pathmetrics.py`: Tk-free, I/O-free helpers for WAN RTT deltas, clamping, formatting, and the DNS-cache heuristic.
+- `report.py`: Tk-free recording mode, localized plain-text report helpers, Request Path rendering, and LAN RTT aggregation.
 - `lan_diag.py`: standard-library-only default gateway, router identification, ping, and traceroute diagnostics with locale-independent parsers.
 - `chart.py`: Tk-free ring buffer and coordinate/bounds helpers for the live latency chart.
 - `pulse.py`: pure helpers for the six-pip indicator and value-flash state.
@@ -67,11 +73,11 @@ tests/
 
 ### UI
 
-The app title is “Network Latency Monitor” in English and “網絡延遲監測器” in Traditional Chinese. The title and header label are refreshed through `retranslate_ui()`. The title, full-label 9-point language toggle, version/developer subtitle, Local Network panel, and compact live assessment verdict fit at the resizable 480 × 640 px default and minimum window size; no geometry or font adjustment was needed.
+The app title is “Network Latency Monitor” in English and “網絡延遲監測器” in Traditional Chinese. The title and header label are refreshed through `retranslate_ui()`. The title, full-label 9-point language toggle, version/developer subtitle, Local Network panel, compact Request Path panel, and live assessment verdict fit at the resizable 480 × 640 px default and minimum window size. The Request Path panel sits below Local Network and above the verdict, with 9-point Click -> Router, DNS Resolve + IP, and Router -> Site (WAN) rows. Layout checks measured the chart at 122 px high in both languages.
 
 An empty Host submission keeps the existing status-bar message and opens one modal `tk.Toplevel` with localized title, body, and a single localized OK button. The dialog is transient, non-resizable, centered over the main window, and uses `grab_set()`; repeated Start attempts raise and focus the existing dialog. Return, Escape, and the window close control dismiss it and return focus to Host. Main-window close destroys the dialog before the root.
 
-The metrics panel heading uses the existing `metrics_title` i18n key, whose name remains unchanged for stability. Its English text is “Metrics (Latency in millisecond ms)” and its Traditional Chinese text is “指標（延遲，毫秒 ms）”; the Help window title uses the same wording. `retranslate_ui()` updates both titles without changing metric values or their update cadence. At the 480 × 640 px main-window default and 560 × 520 px Help-window size, the heading fits at the existing font size; no geometry or font adjustment was needed. Reports have no “Metrics” section heading, so report content is unchanged.
+The metrics panel heading uses the existing `metrics_title` i18n key, whose name remains unchanged for stability. Its English text is “Metrics (Latency in millisecond ms)” and its Traditional Chinese text is “指標（延遲，毫秒 ms）”; the Help window title uses the same wording. `retranslate_ui()` updates labels and values without resetting the stored measurements. At the 480 × 640 px main-window default, the Request Path panel fits in both languages while preserving the chart's 120 px requested height. The Help window remains 560 × 520 px and scrollable.
 
 ### Animations
 
@@ -153,9 +159,9 @@ The report includes strengths, weaknesses, and suggestions, including a localize
 
 The Start controls provide `report.MODE_1MIN` (`"1min"`), `report.MODE_2MIN` (`"2min"`), and `report.MODE_MANUAL` (`"manual"`). `MODE_1MIN` is selected on launch and restored by Reset while monitoring is stopped; Reset leaves the selected mode unchanged while monitoring is running. `report.mode_duration()` maps timed modes to 60 or 120 seconds and manual mode to no duration. Timed runs schedule `_auto_stop()` on the Tk main thread with `root.after`; it delegates to the common `_stop(auto=True)` path. Manual mode runs until Stop and never opens a report. Reset cancels any pending auto-stop and clears the active recording samples without opening a report.
 
-Timed samples are captured by the main thread as dictionaries containing `ts_hko`, `ts_local`, `latest`, `average`, `min`, `max`, `loss_rate`, `probes_total`, and `probes_ok`. Per-run NTP success and failure counts are tracked alongside these samples. `report.build_report(meta, samples, lan=None)` formats the run metadata, summary statistics, NTP state, Assessment, general RTT benchmarks, optional Local Network sections, and one table row per sample as localized plain text, using the HKO timestamp when available and local time otherwise. It also includes the same TCP-handshake caveat as Help. The recorded host metadata uses the resolved hostname, falling back to localized Unknown when empty; traceroute continues to receive the same resolved target.
+Timed samples are captured by the main thread as dictionaries containing `ts_hko`, `ts_local`, `latest`, `average`, `min`, `max`, `loss_rate`, `probes_total`, and `probes_ok`. Per-run NTP success and failure counts are tracked alongside these samples. The existing run diagnostics remain in Summary; the Request Path snapshot is rendered in its own localized section after Summary and before Assessment. It includes click-to-first-router-reply time, DNS duration/IP/family and cache heuristic, the WAN delta and clamping state, probe method/port, and the run timestamp basis. `report.build_report(meta, samples, lan=None)` keeps its optional `lan` argument and renders Summary, Request Path, Assessment, general RTT benchmarks, optional Local Network diagnostics, and the Samples table in that order. The Request Path method note identifies TCP port 443 for the site and the router TCP port or 10-second ICMP fallback; its WAN delta is explicitly indicative rather than exact. The report retains the booking-outcome caveat and uses HKO sample timestamps when available, otherwise local time. The recorded host metadata uses the resolved hostname, falling back to localized Unknown when empty; traceroute continues to receive the same resolved target.
 
-The single `ReportWindow` is a transient, read-only, scrollable 640×520 Tkinter window. Its Copy button sends the full report text to the system clipboard; Close clears the app's report-window reference and stored report data. If a report is already open, a newer report refreshes that window and raises it rather than creating a duplicate. Language changes regenerate the report in place and preserve the current scroll position. The main window's default and minimum geometry is 480×640 to fit the three mode radio buttons, controls, and Local Network panel.
+The single `ReportWindow` is a transient, read-only, scrollable 640×520 Tkinter window. Its Copy button sends the full report text to the system clipboard; Close clears the app's report-window reference and stored report data. If a report is already open, a newer report refreshes that window and raises it rather than creating a duplicate. Language changes regenerate the report in place and preserve the current scroll position. The main window's default and minimum geometry is 480×640 to fit the controls, Local Network and Request Path panels, verdict, chart, and footer.
 
 Timed reports pass an in-memory `lan` mapping with `gateway_ip`, `router` (`manufacturer`, `model`, `friendly_name`, `source`), `gateway_rtt` (`min`, `avg`, `max`, `loss_pct`, `count`), and `traceroute` (`target`, `status`, `hops` containing `hop`, `ip`, and `rtts_ms`). `report.aggregate_gateway_rtt()` combines each 10-second gateway probe using the minimum of minima, mean of averages, maximum of maxima, mean loss, and total successful RTT count; an empty input has null latency values, 100% loss, and zero count.
 
@@ -175,11 +181,13 @@ Router identification is best-effort: send an SSDP M-SEARCH for an Internet Gate
 
 ### Local Network Panel
 
-The compact, localized Local Network panel appears below HK Observatory Time and above the chart. Its two rows show the cached default gateway plus best-effort manufacturer/model or friendly name, and the latest gateway RTT summary; unknown values remain localized and the last values remain visible after Stop.
+The compact, localized Local Network panel appears below HK Observatory Time. Its rows retain the cached default gateway and best-effort router identity, the latest gateway RTT summary, and the existing per-run diagnostics. Unknown values remain localized and the last values remain visible after Stop.
 
 Gateway discovery and router identification run once in a short-lived worker after the window is created, never on the Tk main thread. The app caches results in `_gateway_ip` and `_router_info`; if discovery returned no gateway, pressing Start after a previous stop retries discovery. The existing measurement worker performs a gateway ping every 10 seconds while monitoring, only when `_gateway_ip` is known, and sends the summary through the existing queue as `gateway_rtt`. Discovery sends `gateway_info` and `router_info` queue messages. The main thread handles these messages, updates `_gateway_rtt`, and refreshes the panel. No discovery runs periodically. The ping is bounded by the subprocess timeout (10 seconds), and the worker checks the Stop Event before and after the probe.
 
 The cached panel state is `_gateway_ip`, `_router_info`, and `_gateway_rtt`; `format_gateway_line()` and `format_gateway_rtt_line()` render those values through the current `i18n.t()` language. Retrying unknown gateway discovery on Start is protected by a pending flag so the startup attempt and a rapid Start do not launch duplicate discovery threads.
+
+The separate Request Path panel below Local Network shows elapsed time from Start to the first TCP router-probe reply, DNS resolution duration with resolved IP/family, and site RTT minus router RTT for matched probes. The worker uses the resolved address for site TCP probes when DNS succeeds; on failure it continues probing by hostname. It uses a bounded TCP router probe for the WAN calculation and retains the existing per-interval ICMP one-shot used by the legacy summary diagnostics, plus the 10-second ICMP gateway summary ping. When TCP router probes are unavailable, the 10-second ICMP RTT can supply a marked WAN estimate. Missing DNS or router replies remain localized as unavailable and do not replace the site's TCP metrics.
 
 The main-window RTT row and report summary use the existing `lan_gateway_rtt` and `report_gateway_rtt` keys, rendered as “Gateway (Router) RTT” / “閘道（路由器）往返時間”. The report reference heading uses the existing `ref_gateway_heading` key, rendered as “Gateway (Router) RTT Reference” / “閘道（路由器）往返時間參考”. The key names remain unchanged.
 
@@ -203,11 +211,11 @@ The app subtitle uses a universal `v` prefix with `__version__` from `version.py
 
 ## Threading Model
 
-The UI remains responsive by running network calls on a worker thread. A running event gates activity, while a stop event makes probe-interval waits interruptible. The worker puts latency and time result dictionaries into a thread-safe `queue.Queue`. Tkinter's `root.after(200, ...)` polls the queue and updates widgets only on the main thread. Stop clears the running event and sets the stop event; window close also cancels the HKO clock callback, joins the worker with a timeout, then destroys the root.
+The UI remains responsive by running network calls on a worker thread. At run start the worker performs a bounded DNS resolution; it re-resolves after the 300-second cache lifetime or three consecutive TCP failures. Each monitoring interval performs the site TCP probe and, when a gateway is known, one bounded router TCP probe (ports 80, 443, then 53, with a 300 ms total timeout). The existing ICMP gateway summary probe remains on its 10-second cadence. Stop is checked before and after bounded probes and during interval waits; no worker touches Tk widgets. The worker sends `dns_result` messages with IP, family, elapsed time, error and completion timestamps, and `router_probe` messages with router RTT, port/method, matched site RTT and monotonic/performance-counter timestamps, through a thread-safe `queue.Queue`. Tkinter's `root.after(200, ...)` polls the queue and updates widgets only on the main thread. Stop clears the running event and sets the stop event; window close cancels scheduled UI callbacks, signals stop, and destroys the root without joining a worker.
 
 ## Data Flow
 
-The worker measures TCP connection latency at the configured interval and synchronizes the HKO clock immediately, then uses a success/retry deadline for later NTP requests. It posts `latency` and `hko_sync` results to the queue. The UI drains results during scheduled polling, updates latency totals and success/failure statistics, and renders the latest time and status.
+At Start, the worker resolves the monitored host once and queues the DNS result before the first site probe; it uses the resolved IP when available and falls back to the hostname if resolution fails. The cached result is refreshed after 300 seconds or three consecutive failed site TCP probes. Each interval measures site TCP RTT to port 443, then makes one bounded router TCP probe and queues both RTTs with matching timestamps. The existing per-interval ICMP one-shot continues to support the older run summary diagnostics; the four-packet ICMP gateway RTT summary still runs every 10 seconds, independently of the per-interval router TCP probe. `Latest` measures the TCP connection to the resolved IP when DNS succeeds, so it excludes DNS lookup time. All results, including errors and timestamps, flow through `queue.Queue`; `_poll_queue()` and `_apply_result()` perform the only UI updates. The click-to-router value comes from the first TCP router reply, and the WAN value is `RTT_site - RTT_router`; the WAN delta is always indicative, while the ICMP fallback and clamped non-positive results are additionally marked as estimates.
 
 ## Time Display
 
@@ -245,7 +253,7 @@ The Help button opens one non-modal, transient help window. Opening it again rai
 
 ## Help Content
 
-The Help window explains eight sections in English and Hong Kong Traditional Chinese:
+The Help window explains nine sections in English and Hong Kong Traditional Chinese:
 
 - Latest
 - Average
@@ -254,6 +262,7 @@ The Help window explains eight sections in English and Hong Kong Traditional Chi
 - Loss rate
 - Probes
 - Reading the metrics together
+- Request Path
 - Important caveat
 
 ## Error Handling
@@ -265,15 +274,15 @@ Invalid hosts and intervals outside 2–10 whole seconds are reported in the sta
 Install dependencies with `pip install -r requirements.txt`, then build on the target operating system:
 
 ```powershell
-pyinstaller --onefile --windowed --name NetLatency app.py
+pyinstaller --onedir --contents-directory . --windowed --name NetLatency app.py
 ```
 
 ```bash
 pyinstaller --windowed --name NetLatency app.py
 ```
 
-The Windows command is for Windows and the macOS command is for macOS. PyInstaller cannot cross-compile, so build separately on each OS. These personal-use builds are unsigned; Windows may show SmartScreen warnings and macOS may require right-clicking the app and choosing Open. Public distribution signing and notarization are out of scope.
+The Windows command is for Windows and the macOS command is for macOS. The Windows build uses a folder-style bundle to avoid runtime extraction to `%TEMP%`; `build_win.bat` places its files in `dist` with `dist\NetLatency.exe` at the top level. Keep the full `dist` folder together. PyInstaller cannot cross-compile, so build separately on each OS. These personal-use builds are unsigned; Windows may show SmartScreen warnings and macOS may require right-clicking the app and choosing Open. Public distribution signing and notarization are out of scope.
 
 ## Limitations
 
-Measurement results depend on network availability and the remote TCP and NTP services. TCP handshake latency is not queue speed, and NTP precision depends on network conditions at millisecond level rather than an atomic-clock reference.
+Measurement results depend on network availability and the remote TCP and NTP services. TCP handshake latency is not queue speed. The WAN delta subtracts two RTTs measured with different endpoints and potentially different router code paths, so it is indicative rather than exact; the 1-way delay estimate `RTT / 2` assumes a symmetric path and is not a measurement. ICMP ping RTTs below 1 ms are reported at a 1 ms floor. DNS time is affected by operating-system and resolver caches, so a near-zero result does not prove a cache hit or measure upstream DNS latency. NTP precision depends on network conditions at millisecond level rather than an atomic-clock reference.

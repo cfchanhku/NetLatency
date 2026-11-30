@@ -1,4 +1,5 @@
 from datetime import datetime, timedelta, timezone
+import queue
 import threading
 import time
 from unittest.mock import Mock
@@ -9,6 +10,23 @@ pytest.importorskip("_tkinter")
 import app as app_module
 from chart import RingBuffer
 from report import MODE_MANUAL
+
+
+@pytest.fixture(autouse=True)
+def disable_background_network_discovery(monkeypatch):
+    monkeypatch.setattr(
+        app_module.lan_diag, "get_default_gateway", lambda: None
+    )
+    monkeypatch.setattr(
+        app_module.lan_diag,
+        "discover_router_info",
+        lambda *_args, **_kwargs: {
+            "manufacturer": None,
+            "model": None,
+            "friendly_name": None,
+            "source": "none",
+        },
+    )
 
 
 class FakeRoot:
@@ -115,11 +133,14 @@ class FakeThread:
 def _make_app():
     app = app_module.LatencyApp.__new__(app_module.LatencyApp)
     app.root = FakeRoot()
+    app._results = queue.Queue()
     app._running = threading.Event()
     app._stop_event = threading.Event()
     app._stop_event.set()
     app._worker_thread = None
     app._stopping = False
+    app._closing = False
+    app._poll_queue_job = None
     app._gateway_ip = None
     app._router_info = None
     app._gateway_rtt = None
@@ -127,6 +148,7 @@ def _make_app():
     app._gateway_rtt_samples_lock = threading.Lock()
     app._gateway_discovery_thread = None
     app._gateway_discovery_pending = False
+    app._gateway_discovery_job = None
     app._flash_job = None
     app._pips_job = None
     app._flash_on = True
@@ -154,6 +176,18 @@ def _make_app():
     app._record_mode = MODE_MANUAL
     app._record_host = ""
     app._record_interval = 2
+    app._run_started_monotonic = None
+    app._click_monotonic = time.perf_counter()
+    app._path_generation = 0
+    app._chart_resize_job = None
+    app._path_metrics = {}
+    app._reset_path_metrics()
+    app._run_click_router_s = None
+    app._run_dns_resolve_s = None
+    app._run_dns_ip = None
+    app._run_wan_delta_sum = 0.0
+    app._run_wan_delta_count = 0
+    app._run_router_site_wan_ms = None
     app._record_requested_duration = None
     app._auto_stop_job = None
     app._run_ntp_successes = 0
@@ -172,6 +206,25 @@ def _make_app():
     app._time_value_var = FakeVar("pending")
     app._gateway_line_var = FakeVar("")
     app._gateway_rtt_line_var = FakeVar("")
+    app._path_diagnostics_line_var = FakeVar("")
+    app._dns_resolve_line_var = FakeVar("")
+    app._path_click_router_var = FakeVar(app_module.i18n.t("path_pending"))
+    app._path_dns_var = FakeVar(app_module.i18n.t("path_pending"))
+    app._path_wan_var = FakeVar(app_module.i18n.t("path_pending"))
+    app.path_frame = FakeWidget()
+    app._path_label_keys = {
+        "click_router": "path_click_router",
+        "dns": "path_dns",
+        "wan": "path_wan",
+    }
+    app.path_labels = {
+        key: FakeWidget()
+        for key in app._path_label_keys
+    }
+    app.path_value_labels = {
+        key: FakeWidget()
+        for key in app._path_label_keys
+    }
     app._verdict_var = FakeVar("Assessment pending…")
     app.verdict_label = FakeWidget()
     app._assessment_rating = None
@@ -239,6 +292,136 @@ def _prepare_retranslation(app):
         for mode in ("1min", "2min", MODE_MANUAL)
     }
     app._apply_ui_fonts = lambda: None
+
+
+def test_request_path_panel_pending_filled_stop_and_reset(monkeypatch):
+    original_language = app_module.i18n.get_language()
+    app_module.i18n.set_language("en")
+    app = _make_app()
+    try:
+        monkeypatch.setattr(app_module.threading, "Thread", FakeThread)
+        app._start_monitoring()
+        assert app._path_metrics["run_started"] is True
+        assert app._path_click_router_var.get() == app_module.i18n.t(
+            "path_pending"
+        )
+        app._click_monotonic = 100.0
+        app._path_metrics["click_monotonic"] = 100.0
+        app._refresh_path_panel()
+        assert app._path_dns_var.get() == app_module.i18n.t("path_pending")
+        assert app._path_wan_var.get() == app_module.i18n.t("path_pending")
+
+        app._apply_result(
+            {
+                "type": "dns_result",
+                "generation": app._path_generation,
+                "elapsed_ms": 0.6,
+                "ip": "203.0.113.8",
+                "family": "ipv4",
+                "monotonic": 50.0,
+                "perf_counter": 100.0,
+            }
+        )
+        assert "203.0.113.8" in app._path_dns_var.get()
+        assert app_module.i18n.t("path_cached_marker") in (
+            app._path_dns_var.get()
+        )
+
+        app._apply_result(
+            {
+                "type": "router_probe",
+                "generation": app._path_generation,
+                "rtt_ms": 5.0,
+                "site_rtt_ms": 25.0,
+                "method": "tcp",
+                "port": 443,
+                "monotonic": 50.125,
+                "perf_counter": 100.125,
+                "site_monotonic": 50.1,
+                "site_perf_counter": 100.1,
+            }
+        )
+        assert "125.0" in app._path_click_router_var.get()
+        assert "20.0" in app._path_wan_var.get()
+        assert app_module.i18n.t("path_estimate_marker") not in (
+            app._path_wan_var.get()
+        )
+
+        app._apply_result(
+            {
+                "type": "router_probe",
+                "generation": app._path_generation,
+                "rtt_ms": 10.0,
+                "site_rtt_ms": 5.0,
+                "method": "tcp",
+                "port": 443,
+                "monotonic": 50.5,
+                "perf_counter": 100.5,
+            }
+        )
+        assert "0.0" in app._path_wan_var.get()
+        assert app_module.i18n.t("path_estimate_marker") in (
+            app._path_wan_var.get()
+        )
+
+        app._apply_result(
+            {
+                "type": "router_probe",
+                "generation": app._path_generation,
+                "rtt_ms": None,
+                "site_rtt_ms": 25.0,
+                "method": None,
+                "port": None,
+                "monotonic": 50.75,
+                "perf_counter": 100.75,
+            }
+        )
+        app._apply_result(
+            {
+                "type": "gateway_rtt",
+                "value": {"avg": 5.0},
+                "monotonic": 50.8,
+            }
+        )
+        assert "20.0" in app._path_wan_var.get()
+        assert app_module.i18n.t("path_estimate_marker") in (
+            app._path_wan_var.get()
+        )
+
+        app._running.set()
+        app._stop()
+        assert "125.0" in app._path_click_router_var.get()
+        assert "20.0" in app._path_wan_var.get()
+
+        app._reset_stats()
+        for variable in (
+            app._path_click_router_var,
+            app._path_dns_var,
+            app._path_wan_var,
+        ):
+            assert variable.get() == app_module.i18n.t("path_pending")
+        assert app._path_metrics["dns_ip"] is None
+        assert app._path_metrics["wan_ms"] is None
+    finally:
+        app_module.i18n.set_language(original_language)
+
+
+def test_closing_cancels_the_queue_poll_callback():
+    app = _make_app()
+    jobs = (
+        app.root.after(200, app._poll_queue),
+        app.root.after(100, app._start_gateway_discovery),
+    )
+    app._poll_queue_job, app._gateway_discovery_job = jobs
+
+    app._on_close()
+
+    assert app._closing is True
+    assert app._poll_queue_job is None
+    assert app._gateway_discovery_job is None
+    assert all(job in app.root.cancelled for job in jobs)
+    assert app.root.jobs == {}
+    assert app.root.destroyed is True
 
 
 def test_hko_tick_is_cancelled_on_stop_and_restarted_on_start(
@@ -441,6 +624,47 @@ def test_report_meta_uses_unknown_when_resolved_host_is_empty():
     meta = app._build_report_meta()
 
     assert meta["host"] == app_module.i18n.t("lan_unknown")
+
+
+def test_report_meta_captures_request_path_and_timestamp_basis():
+    app = _make_app()
+    app._hko_offset = 100.0
+    app._time_value_var.set("2026-11-30 19:15:00.000")
+    app._path_metrics.update(
+        click_to_router_ms=12.5,
+        dns_ms=0.5,
+        dns_ip="203.0.113.8",
+        dns_family="ipv4",
+        dns_received=True,
+        wan_ms=8.0,
+        wan_clamped=False,
+        wan_estimated=False,
+        wan_source="tcp",
+        router_probe_method="tcp",
+        router_probe_port=443,
+    )
+
+    meta = app._build_report_meta()
+    path = meta["request_path"]
+
+    assert path["click_to_router_ms"] == 12.5
+    assert path["dns_ms"] == 0.5
+    assert path["dns_ip"] == "203.0.113.8"
+    assert path["dns_family"] == "ipv4"
+    assert path["dns_cache_hit"] is True
+    assert path["wan_ms"] == 8.0
+    assert path["router_probe_port"] == 443
+    assert path["timestamp_source"] == "hko"
+    assert path["timestamp"] == "2026-11-30 19:15:00.000"
+
+    app._hko_offset = None
+    app._time_value_var.set(app_module.i18n.t("hko_sync_pending"))
+    local_meta = app._build_report_meta()
+    assert local_meta["request_path"]["timestamp_source"] == "local"
+    assert (
+        local_meta["request_path"]["timestamp"]
+        == local_meta["generated_at"]
+    )
 
 
 @pytest.mark.parametrize("host", ("example.com", "10.0.0.1"))
@@ -700,6 +924,59 @@ def test_metrics_heading_retranslates_and_fits_default_window():
             )
             assert font.measure(app_module.i18n.t("help_title")) < 560
 
+        def assert_run_diagnostics_fit():
+            app._run_click_router_s = 1.234
+            app._run_dns_resolve_s = 0.123
+            app._run_dns_ip = "2001:0db8:85a3:0000:0000:8a2e:0370:7334"
+            app._run_router_site_wan_ms = 3000.0
+            app._refresh_run_diagnostics()
+            app.root.update_idletasks()
+            for label, variable in (
+                (
+                    app.path_diagnostics_line_label,
+                    app._path_diagnostics_line_var,
+                ),
+                (app.dns_resolve_line_label, app._dns_resolve_line_var),
+            ):
+                font = app_module.tkfont.Font(
+                    root=app.root,
+                    font=label.cget("font"),
+                )
+                assert font.measure(variable.get()) <= label.winfo_width()
+            assert app.chart_canvas.winfo_height() >= 120
+
+        def assert_path_panel_fits():
+            app.root.update_idletasks()
+            assert app.path_frame.winfo_ismapped()
+            assert app.path_frame.cget("text") == app_module.i18n.t(
+                "path_panel_title"
+            )
+            path_values = {
+                "click_router": app._path_click_router_var,
+                "dns": app._path_dns_var,
+                "wan": app._path_wan_var,
+            }
+            for name in ("click_router", "dns", "wan"):
+                label = app.path_labels[name]
+                value_label = app.path_value_labels[name]
+                assert label.winfo_ismapped()
+                assert value_label.winfo_ismapped()
+                assert label.cget("text") == app_module.i18n.t(
+                    app._path_label_keys[name]
+                )
+                label_font = app_module.tkfont.Font(
+                    root=app.root, font=label.cget("font")
+                )
+                assert label_font.measure(label.cget("text")) <= (
+                    label.winfo_width()
+                )
+                value_font = app_module.tkfont.Font(
+                    root=app.root, font=value_label.cget("font")
+                )
+                assert value_font.measure(
+                    path_values[name].get()
+                ) <= value_label.winfo_width()
+
         assert app.metrics_heading_label.cget("text") == (
             "Metrics (Latency in millisecond ms)"
         )
@@ -717,6 +994,16 @@ def test_metrics_heading_retranslates_and_fits_default_window():
             "count": 22,
         }
         app._refresh_local_network_panel()
+        app._path_metrics.update(
+            run_started=True,
+            click_to_router_ms=111.2,
+            dns_received=True,
+            dns_ms=1.2,
+            dns_ip="203.0.113.23",
+            wan_available=True,
+            wan_ms=16.5,
+        )
+        app._refresh_path_panel()
 
         def assert_gateway_rtt_fits():
             app.root.update_idletasks()
@@ -735,11 +1022,14 @@ def test_metrics_heading_retranslates_and_fits_default_window():
         assert_gateway_rtt_fits()
         assert_header_fits()
         assert_metrics_heading_fits()
+        assert_run_diagnostics_fit()
+        assert_path_panel_fits()
 
         app._open_help()
         app.root.update()
         assert app._help_win.title() == app_module.i18n.t("help_title")
 
+        path_metrics_before_language_change = dict(app._path_metrics)
         app._toggle_language()
         app.root.update()
         assert app.metrics_heading_label.cget("text") == "指標（延遲，毫秒 ms）"
@@ -749,11 +1039,23 @@ def test_metrics_heading_retranslates_and_fits_default_window():
         assert app._help_win.title() == app_module.i18n.t("help_title")
         assert_header_fits()
         assert_metrics_heading_fits()
+        assert_run_diagnostics_fit()
+        assert_path_panel_fits()
+        assert app._path_metrics == path_metrics_before_language_change
+        assert all(
+            variable.get() != app_module.i18n.t("path_pending")
+            for variable in (
+                app._path_click_router_var,
+                app._path_dns_var,
+                app._path_wan_var,
+            )
+        )
 
         app._toggle_language()
         app.root.update()
         assert app.lang_button.cget("text") == "繁體中文 (Trad. Chi)"
         assert_header_fits()
+        assert_path_panel_fits()
         assert tuple(
             variable.get() for variable in app._metric_vars.values()
         ) == original_values
@@ -1194,6 +1496,291 @@ def test_latency_samples_are_captured_with_a_stable_schema():
     assert app._record_samples[1]["loss_rate"] == 50.0
 
 
+def test_matched_probe_results_update_run_diagnostics_and_localize(monkeypatch):
+    monkeypatch.setattr(app_module.i18n, "_current", "en")
+    app = _make_app()
+
+    app._apply_result(
+        {
+            "type": "dns_resolve",
+            "generation": -1,
+            "elapsed": 0.001,
+            "ip": "198.51.100.1",
+        }
+    )
+    assert app._run_dns_ip is None
+
+    app._apply_result(
+        {
+            "type": "latency",
+            "value": 24.0,
+            "generation": 0,
+            "router_rtt": 1.5,
+            "router_first_reply_s": 0.72,
+            "dns_elapsed_s": 0.034,
+            "dns_ip": "203.0.113.8",
+        }
+    )
+    app._apply_result(
+        {
+            "type": "latency",
+            "value": 20.0,
+            "generation": 0,
+            "router_rtt": 4.0,
+            "router_first_reply_s": 0.72,
+            "dns_elapsed_s": 0.034,
+            "dns_ip": "203.0.113.8",
+        }
+    )
+
+    assert app._run_click_router_s == 0.72
+    assert app._run_dns_resolve_s == 0.034
+    assert app._run_dns_ip == "203.0.113.8"
+    assert app._run_router_site_wan_ms == 19.25
+    assert "CLICK -> ROUTER: 0.720 s" in app._path_diagnostics_line_var.get()
+    assert "ROUTER -> SITE (WAN): 19.25 ms" in (
+        app._path_diagnostics_line_var.get()
+    )
+    assert "0.034 s · 203.0.113.8" in app._dns_resolve_line_var.get()
+
+    app.root = FakeRoot()
+    _prepare_retranslation(app)
+    app._toggle_language()
+
+    assert "按下開始 -> 路由器：0.720秒" in (
+        app._path_diagnostics_line_var.get()
+    )
+    assert "路由器 -> 網站（廣域網）：19.25毫秒" in (
+        app._path_diagnostics_line_var.get()
+    )
+    assert "203.0.113.8" in app._dns_resolve_line_var.get()
+
+
+def test_monitor_worker_queues_dns_and_matched_router_probe(monkeypatch):
+    app = _make_app()
+    app._gateway_ip = "192.168.1.1"
+    app._run_started_monotonic = time.monotonic() - 0.25
+    app._running.set()
+    app._stop_event.clear()
+    caller_thread = threading.current_thread()
+    probe_threads = []
+    calls = []
+    resolved = {
+        "ip": "203.0.113.8",
+        "family": "ipv4",
+        "elapsed_ms": 12.0,
+        "error": None,
+        "measured_at": time.monotonic(),
+    }
+
+    def fake_resolve(host, *, force=False, tcp_succeeded=None):
+        probe_threads.append(threading.current_thread())
+        calls.append("dns" if force else "cache")
+        assert host == "example.com"
+        assert not app._stop_event.is_set()
+        return dict(resolved)
+
+    def fake_site_probe(host, port, stop_event):
+        probe_threads.append(threading.current_thread())
+        calls.append("site")
+        assert host == "203.0.113.8"
+        assert port == app_module.DEFAULT_PORT
+        assert not stop_event.is_set()
+        return 14.0
+
+    def fake_router_tcp(gateway):
+        probe_threads.append(threading.current_thread())
+        calls.append("router_tcp")
+        assert gateway == "192.168.1.1"
+        return {
+            "rtt_ms": 2.5,
+            "port": 80,
+            "method": "tcp",
+            "error": None,
+        }
+
+    def fake_router_icmp(host, stop_event):
+        probe_threads.append(threading.current_thread())
+        calls.append("router_icmp")
+        assert host == "192.168.1.1"
+        assert not stop_event.is_set()
+        stop_event.set()
+        return 2.5
+
+    monkeypatch.setattr(
+        app_module.monitor, "resolve_site", fake_resolve
+    )
+    monkeypatch.setattr(
+        app_module, "measure_tcp_latency", fake_site_probe
+    )
+    monkeypatch.setattr(
+        app_module.monitor, "probe_router_tcp", fake_router_tcp
+    )
+    monkeypatch.setattr(
+        app_module.lan_diag, "ping_once", fake_router_icmp
+    )
+
+    worker = threading.Thread(
+        target=app._monitor_worker,
+        args=("example.com", 2),
+    )
+    worker.start()
+    worker.join(timeout=1)
+
+    assert not worker.is_alive()
+    assert probe_threads and all(
+        thread is worker and thread is not caller_thread
+        for thread in probe_threads
+    )
+    results = []
+    while not app._results.empty():
+        results.append(app._results.get_nowait())
+    dns_result = next(item for item in results if item["type"] == "dns_result")
+    router_result = next(
+        item for item in results if item["type"] == "router_probe"
+    )
+    latency_result = next(item for item in results if item["type"] == "latency")
+    assert calls == ["dns", "site", "cache", "router_tcp", "router_icmp"]
+    assert [item["type"] for item in results[:2]] == [
+        "dns_result",
+        "dns_resolve",
+    ]
+    assert dns_result["ip"] == "203.0.113.8"
+    assert dns_result["family"] == "ipv4"
+    assert dns_result["elapsed_ms"] == 12.0
+    assert isinstance(dns_result["monotonic"], float)
+    assert dns_result["generation"] == app._path_generation
+    assert router_result["rtt_ms"] == 2.5
+    assert router_result["port"] == 80
+    assert router_result["method"] == "tcp"
+    assert isinstance(router_result["monotonic"], float)
+    assert router_result["site_rtt_ms"] == 14.0
+    assert latency_result["value"] == 14.0
+    assert latency_result["router_rtt"] == 2.5
+    assert latency_result["dns_ip"] == "203.0.113.8"
+    assert latency_result["router_first_reply_s"] >= 0.25
+
+
+def test_monitor_worker_probes_hostname_after_dns_failure(monkeypatch):
+    app = _make_app()
+    app._running.set()
+    app._stop_event.clear()
+    dns_result = {
+        "ip": None,
+        "family": None,
+        "elapsed_ms": 8.0,
+        "error": "offline mock",
+        "measured_at": time.monotonic(),
+    }
+    site_hosts = []
+
+    def fake_resolve(host, *, force=False, tcp_succeeded=None):
+        assert host == "example.com"
+        return dict(dns_result)
+
+    def fake_site_probe(host, port, stop_event):
+        site_hosts.append(host)
+        assert port == app_module.DEFAULT_PORT
+        assert not stop_event.is_set()
+        return None
+
+    def stop_after_latency(*_args, **_kwargs):
+        app._stop_event.set()
+        return None, "offline mock"
+
+    monkeypatch.setattr(
+        app_module.monitor, "resolve_site", fake_resolve
+    )
+    monkeypatch.setattr(
+        app_module, "measure_tcp_latency", fake_site_probe
+    )
+    monkeypatch.setattr(
+        app_module.monitor,
+        "sync_hko_offset_with_error",
+        stop_after_latency,
+    )
+
+    worker = threading.Thread(
+        target=app._monitor_worker,
+        args=("example.com", 2),
+    )
+    worker.start()
+    worker.join(timeout=1)
+
+    assert not worker.is_alive()
+    assert site_hosts == ["example.com"]
+    results = []
+    while not app._results.empty():
+        results.append(app._results.get_nowait())
+    assert results[0]["type"] == "dns_result"
+    latency_result = next(
+        item for item in results if item["type"] == "latency"
+    )
+    assert latency_result["value"] is None
+
+
+def test_path_queue_results_update_measurement_state_only():
+    app = _make_app()
+    app._click_monotonic = 100.0
+    app._reset_path_metrics()
+
+    app._apply_result(
+        {
+            "type": "dns_result",
+            "ip": "203.0.113.8",
+            "family": "ipv4",
+            "elapsed_ms": 2.4,
+            "error": None,
+            "monotonic": 200.1,
+            "perf_counter": 100.01,
+            "generation": app._path_generation,
+        }
+    )
+    app._apply_result(
+        {
+            "type": "router_probe",
+            "rtt_ms": 2.5,
+            "port": 80,
+            "method": "tcp",
+            "monotonic": 200.2,
+            "perf_counter": 100.02,
+            "site_rtt_ms": 14.0,
+            "site_monotonic": 200.15,
+            "site_perf_counter": 100.015,
+            "error": None,
+            "generation": app._path_generation,
+        }
+    )
+
+    assert app._path_metrics["dns_ms"] == 2.4
+    assert app._path_metrics["dns_ip"] == "203.0.113.8"
+    assert app._path_metrics["dns_family"] == "ipv4"
+    assert app._path_metrics["click_to_router_ms"] == pytest.approx(20.0)
+    assert app._path_metrics["router_probe_rtt_ms"] == 2.5
+    assert app._path_metrics["router_probe_method"] == "tcp"
+    assert app._path_metrics["wan_ms"] == 11.5
+    assert app._path_metrics["wan_clamped"] is False
+    assert app._path_metrics["wan_available"] is True
+    assert app._path_metrics["router_probe_monotonic"] == 200.2
+    assert app._path_metrics["site_probe_monotonic"] == 200.15
+    assert app._path_diagnostics_line_var.get() == ""
+
+    app._apply_result(
+        {
+            "type": "router_probe",
+            "rtt_ms": 100.0,
+            "port": 443,
+            "method": "tcp",
+            "monotonic": 201.0,
+            "perf_counter": 101.0,
+            "site_rtt_ms": 120.0,
+            "generation": app._path_generation + 1,
+        }
+    )
+    assert app._path_metrics["router_probe_rtt_ms"] == 2.5
+    assert app._path_metrics["wan_ms"] == 11.5
+
+
 def test_invalid_interval_does_not_start_monitoring():
     app = _make_app()
     app._interval_var.set("1")
@@ -1203,6 +1790,27 @@ def test_invalid_interval_does_not_start_monitoring():
     assert not app._running.is_set()
     assert app._worker_thread is None
     assert app._status_var.get() == "Interval must be a whole number from 2 to 10."
+
+
+def test_start_records_click_counter_before_validation(monkeypatch):
+    app = _make_app()
+    app._interval_var.set("1")
+    order = []
+
+    def fake_perf_counter():
+        order.append("click")
+        return 12.5
+
+    def check_click_was_recorded():
+        assert app._click_monotonic == 12.5
+        order.append("shortcut")
+
+    monkeypatch.setattr(app_module.time, "perf_counter", fake_perf_counter)
+    app._cancel_shortcut_job = check_click_was_recorded
+
+    app._start_monitoring()
+
+    assert order[:2] == ["click", "shortcut"]
 
 
 def test_reset_restores_host_when_stopped_and_keeps_it_when_running():
