@@ -35,6 +35,11 @@ On Homebrew Python, install the matching `python-tk` formula if importing Tkinte
 python app.py
 ```
 
+At startup, the main window sizes itself from the current language's measured
+content and the usable screen area. On small or high-DPI displays, scroll the
+main body vertically to reach its panels; the status bar occupies a separate
+fixed row and stays visible while the body scrolls.
+
 ## Build
 
 The build scripts read and validate the semantic version from `version.py` at
@@ -47,7 +52,11 @@ every release. Run the matching script on the target operating system:
 .\build_win.bat
 ```
 
-This produces `dist\NetLatency-<version>.exe` as a single-file windowed app.
+This produces a windowed app in
+`dist\NetLatency-<version>\NetLatency-<version>.exe`. Distribute the complete
+`dist\NetLatency-<version>\` folder (or an archive containing that folder),
+not only the executable. The folder-style build avoids PyInstaller one-file
+startup extraction to a temporary directory.
 
 ### macOS
 

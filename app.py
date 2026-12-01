@@ -105,10 +105,9 @@ class LatencyApp:
 
     def __init__(self) -> None:
         self.root = tk.Tk()
+        self.root.withdraw()
         self.root.title("")
-        self.root.geometry("480x640")
         self.root.resizable(True, True)
-        self.root.minsize(480, 640)
         self.root.configure(background="#f0f0f0")
         style = ttk.Style(self.root)
         if "clam" in style.theme_names():
@@ -201,6 +200,11 @@ class LatencyApp:
         self._report_meta: dict[str, object] | None = None
         self._report_samples: list[dict[str, object]] = []
         self._report_lan: dict | None = None
+        self._layout_job: str | None = None
+        self._scrollbar_visible = False
+        self._body_window: int | None = None
+        self._main_scroll_tag = "LatencyMainWindowScroll"
+        self._layout_initialized = False
         self._report_win: ReportWindow | None = None
 
         self._total = 0
@@ -252,16 +256,54 @@ class LatencyApp:
         self._host_highlight_frame: tk.Frame | None = None
 
         self._build_widgets()
+        self._bind_main_window_scrolling()
         self.root.protocol("WM_DELETE_WINDOW", self._on_close)
         self._poll_queue_job = self.root.after(200, self._poll_queue)
         self._gateway_discovery_job = self.root.after(
             100, self._start_gateway_discovery_after
         )
         self.retranslate_ui()
+        self._fit_window_to_content(initial=True)
+        self._layout_initialized = True
+        self.root.deiconify()
+        self.root.update_idletasks()
+        self._sync_body_layout()
+        self._fit_window_to_content()
 
     def _build_widgets(self) -> None:
-        content = ttk.Frame(self.root, padding=2)
-        content.pack(fill="both", expand=True)
+        self.root.grid_rowconfigure(0, weight=1)
+        self.root.grid_columnconfigure(0, weight=1)
+        self._outer_frame = ttk.Frame(self.root, padding=2)
+        self._outer_frame.grid(row=0, column=0, sticky="nsew")
+        self._outer_frame.grid_rowconfigure(0, weight=1)
+        self._outer_frame.grid_columnconfigure(0, weight=1)
+
+        body = ttk.Frame(self._outer_frame)
+        body.grid(row=0, column=0, sticky="nsew")
+        body.grid_rowconfigure(0, weight=1)
+        body.grid_columnconfigure(0, weight=1)
+        self._body_canvas = tk.Canvas(
+            body,
+            borderwidth=0,
+            highlightthickness=0,
+            background="#f0f0f0",
+        )
+        self._body_canvas.grid(row=0, column=0, sticky="nsew")
+        self._body_scrollbar = ttk.Scrollbar(
+            body,
+            orient="vertical",
+            command=self._body_canvas.yview,
+        )
+        self._body_canvas.configure(yscrollcommand=self._body_scrollbar.set)
+        self._body_canvas.bind("<Configure>", self._on_body_canvas_configure)
+        self._body_frame = ttk.Frame(self._body_canvas, padding=2)
+        self._body_window = self._body_canvas.create_window(
+            0, 0, anchor="nw", window=self._body_frame
+        )
+        self._body_frame.bind(
+            "<Configure>", self._schedule_body_layout_sync
+        )
+        content = self._body_frame
 
         header = ttk.Frame(content)
         header.pack(fill="x", pady=(0, 2))
@@ -510,7 +552,7 @@ class LatencyApp:
                 ),
                 wraplength=220,
             )
-            value_label.grid(row=grid_row, column=1, sticky="w")
+            value_label.grid(row=grid_row, column=1, sticky="ew")
             self.path_labels[name] = label
             self.path_value_labels[name] = value_label
         self.verdict_label = ttk.Label(
@@ -543,13 +585,196 @@ class LatencyApp:
         )
         self.help_button.pack(side="right")
         self.status_label = ttk.Label(
-            content,
+            self._outer_frame,
             textvariable=self._status_var,
             relief="sunken",
             anchor="w",
             padding=(4, 2),
         )
-        self.status_label.pack(side="bottom", fill="x")
+        self.status_label.grid(row=1, column=0, sticky="ew")
+
+    def _bind_main_window_scrolling(self) -> None:
+        for sequence in ("<MouseWheel>", "<Button-4>", "<Button-5>"):
+            self.root.bind_class(
+                self._main_scroll_tag,
+                sequence,
+                self._on_main_mousewheel,
+            )
+        pending = [self._body_frame]
+        while pending:
+            widget = pending.pop()
+            bindtags = widget.bindtags()
+            if self._main_scroll_tag not in bindtags:
+                widget.bindtags((self._main_scroll_tag,) + bindtags)
+            pending.extend(widget.winfo_children())
+
+    def _on_main_mousewheel(self, event: tk.Event) -> str | None:
+        if event.widget.winfo_toplevel() is not self.root:
+            return None
+        if event.num == 4:
+            units = -1
+        elif event.num == 5:
+            units = 1
+        elif sys.platform == "darwin":
+            units = -1 if event.delta > 0 else 1
+        else:
+            units = -int(event.delta / 120)
+        if units:
+            self._body_canvas.yview_scroll(units, "units")
+        return "break"
+
+    def _on_body_canvas_configure(self, event: tk.Event) -> None:
+        if self._body_window is not None:
+            self._body_canvas.itemconfigure(
+                self._body_window, width=max(1, event.width)
+            )
+        self._schedule_body_layout_sync()
+
+    def _schedule_body_layout_sync(self, _event: object = None) -> None:
+        if self._closing or self._layout_job is not None:
+            return
+        self._layout_job = self.root.after_idle(self._sync_body_layout)
+
+    def _update_wraplengths(self, viewport_width: int) -> None:
+        if viewport_width < 100:
+            return
+        width = max(1, viewport_width - 12)
+        title_width = max(
+            1,
+            width - self.lang_button.winfo_reqwidth() - 8,
+        )
+        wrapped_widgets = [
+            self.title_label,
+            self.subtitle_label,
+            self.status_label,
+            self.gateway_line_label,
+            self.gateway_rtt_line_label,
+            self.time_prefix_label,
+            self.time_value_label,
+            self.verdict_label,
+        ]
+        for widget in wrapped_widgets:
+            wraplength = (
+                title_width
+                if widget in (self.title_label, self.subtitle_label)
+                else width
+            )
+            if int(widget.cget("wraplength") or 0) != wraplength:
+                widget.configure(wraplength=wraplength)
+        path_width = self.path_frame.winfo_width()
+        if path_width >= 100:
+            path_label_wrap = max(1, (path_width - 12) // 2)
+            for label in self.path_labels.values():
+                if int(label.cget("wraplength") or 0) != path_label_wrap:
+                    label.configure(wraplength=path_label_wrap)
+
+    def _sync_body_layout(self) -> None:
+        self._layout_job = None
+        if self._closing or not self.root.winfo_exists():
+            return
+        canvas = self._body_canvas
+        viewport_width = max(1, canvas.winfo_width())
+        viewport_height = max(1, canvas.winfo_height())
+        self._update_wraplengths(viewport_width)
+        self._body_frame.update_idletasks()
+        for widget in (
+            *self.path_labels.values(),
+            *self.path_value_labels.values(),
+        ):
+            actual_width = widget.winfo_width()
+            if (
+                actual_width > 1
+                and int(widget.cget("wraplength") or 0) != actual_width
+            ):
+                widget.configure(wraplength=actual_width)
+        self._body_frame.update_idletasks()
+        requested_height = self._body_frame.winfo_reqheight()
+        needs_scrollbar = requested_height > viewport_height + 1
+        if needs_scrollbar != self._scrollbar_visible:
+            self._scrollbar_visible = needs_scrollbar
+            if needs_scrollbar:
+                self._body_scrollbar.grid(
+                    row=0, column=1, sticky="ns"
+                )
+            else:
+                self._body_scrollbar.grid_remove()
+        window_width = max(1, canvas.winfo_width())
+        window_height = max(viewport_height, requested_height)
+        if self._body_window is not None:
+            canvas.itemconfigure(
+                self._body_window,
+                width=window_width,
+                height=window_height,
+            )
+        canvas.configure(
+            scrollregion=(0, 0, window_width, window_height)
+        )
+        self._update_minimum_size()
+
+    def _screen_usable_size(self) -> tuple[int, int]:
+        screen_width = self.root.winfo_screenwidth()
+        screen_height = self.root.winfo_screenheight()
+        maximum_width, maximum_height = self.root.wm_maxsize()
+        return (
+            max(1, min(maximum_width, screen_width - 20)),
+            max(1, min(maximum_height, screen_height - 80)),
+        )
+
+    def _required_content_size(self) -> tuple[int, int]:
+        self.root.update_idletasks()
+        content_width = max(
+            self._body_frame.winfo_reqwidth(),
+            self.status_label.winfo_reqwidth(),
+        )
+        width = (
+            content_width
+            + self._body_scrollbar.winfo_reqwidth()
+            + 4
+        )
+        height = (
+            self._body_frame.winfo_reqheight()
+            + self.status_label.winfo_reqheight()
+            + 4
+        )
+        return width, height
+
+    def _update_minimum_size(self) -> None:
+        usable_width, usable_height = self._screen_usable_size()
+        minimum_width = min(320, usable_width)
+        minimum_height = min(
+            self.status_label.winfo_reqheight() + 124,
+            usable_height,
+        )
+        self.root.minsize(minimum_width, minimum_height)
+
+    def _fit_window_to_content(self, initial: bool = False) -> None:
+        if self._closing:
+            return
+        self.root.update_idletasks()
+        usable_width, usable_height = self._screen_usable_size()
+        required_width, required_height = self._required_content_size()
+        current_width = self.root.winfo_width()
+        current_height = self.root.winfo_height()
+        target_width = min(
+            usable_width,
+            required_width if initial else max(current_width, required_width),
+        )
+        target_height = min(
+            usable_height,
+            required_height
+            if initial
+            else max(current_height, required_height),
+        )
+        self._update_minimum_size()
+        x = max(0, (self.root.winfo_screenwidth() - target_width) // 2)
+        y = max(
+            0,
+            (self.root.winfo_screenheight() - 80 - target_height) // 2,
+        )
+        self.root.geometry(
+            f"{target_width}x{target_height}+{x}+{y}"
+        )
+        self.root.update_idletasks()
 
     def _ui_font_family(self, prefer_cjk: bool = False) -> str:
         if prefer_cjk or i18n.get_language() == "zh_HK":
@@ -722,6 +947,10 @@ class LatencyApp:
             self._report_win.retranslate()
         self._apply_ui_fonts()
         self._redraw_chart()
+        if hasattr(self, "_body_frame"):
+            self._schedule_body_layout_sync()
+        if getattr(self, "_layout_initialized", False):
+            self._fit_window_to_content()
 
     def _toggle_language(self) -> None:
         new_language = "zh_HK" if i18n.get_language() == "en" else "en"
@@ -2856,6 +3085,12 @@ class LatencyApp:
             self._gateway_discovery_job = None
         if self._report_win is not None:
             self._report_win.close()
+        if getattr(self, "_layout_job", None) is not None:
+            self.root.after_cancel(self._layout_job)
+            self._layout_job = None
+        if hasattr(self, "_main_scroll_tag"):
+            for sequence in ("<MouseWheel>", "<Button-4>", "<Button-5>"):
+                self.root.unbind_class(self._main_scroll_tag, sequence)
         self._path_generation += 1
         self._running.clear()
         self._stop_event.set()

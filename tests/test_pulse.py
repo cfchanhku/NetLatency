@@ -95,8 +95,8 @@ def test_start_retranslate_stop_restart_and_close_lifecycle(monkeypatch):
         assert int(canvas.cget("height")) == 24
         assert canvas.winfo_height() == 24
         assert canvas.master.winfo_height() >= canvas.winfo_height()
-        assert app.root.winfo_width() == 480
-        assert app.root.winfo_height() == 640
+        assert app.root.winfo_width() > 0
+        assert app.root.winfo_height() > 0
         assert app_module.PIP_DEFAULT_COLOR == "#999999"
         assert app_module.PIP_ACTIVE_COLOR == "#00a000"
         pip_font = app._pip_font
@@ -178,8 +178,10 @@ def test_start_retranslate_stop_restart_and_close_lifecycle(monkeypatch):
         current_pips = pip_colors()
         flash_job = app._flash_job
         pips_job = app._pips_job
-        original_geometry = app.root.geometry()
-        original_pips_x = app._pips_canvas.winfo_x()
+        original_size = (
+            app.root.winfo_width(),
+            app.root.winfo_height(),
+        )
         app._toggle_language()
         assert app._flash_job == flash_job
         assert app._pips_job == pips_job
@@ -187,8 +189,11 @@ def test_start_retranslate_stop_restart_and_close_lifecycle(monkeypatch):
             "PulseOff.TLabel"
         )
         assert pip_colors() == current_pips
-        assert app.root.geometry() == original_geometry
-        assert app._pips_canvas.winfo_x() == original_pips_x
+        assert app.root.winfo_width() >= original_size[0]
+        assert app.root.winfo_height() >= original_size[1]
+        usable_width, usable_height = app._screen_usable_size()
+        assert app.root.winfo_width() <= usable_width
+        assert app.root.winfo_height() <= usable_height
 
         app._stop()
         assert app._flash_job is None

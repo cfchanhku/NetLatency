@@ -2,7 +2,35 @@
 
 All notable changes to this project are documented here. This project follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
-Version: 1.24.0
+Version: 1.25.1
+
+## [1.25.1] - 2026-12-02
+
+### Fixed
+
+- Fixed Windows startup failures when the one-file PyInstaller bootloader could not create its temporary extraction directory by switching the distribution to an onedir bundle.
+- Granted the built-in Windows Users group read and execute access to the versioned app bundle so standard accounts can launch it.
+
+### Changed
+
+- Windows builds now produce `dist\NetLatency-<version>\` and must be distributed with the complete versioned folder, not as a standalone executable.
+
+## [1.25.0] - 2026-12-01
+
+### Added
+
+- Added main-window layout regression coverage for English and Traditional Chinese, including resize, status-bar, chart, scrolling, and language-toggle checks. The test iterates 100%, 125%, and 150% Tk scaling after widget construction.
+
+### Changed
+
+- Main-window startup size is measured from the current language and clamped to usable screen bounds; long labels wrap as the viewport narrows.
+- The main body now scrolls vertically when needed, with platform-appropriate mouse-wheel handling that does not capture Help or Report text scrolling.
+- The minimum width is 320 px when the usable screen permits; at 150% Tk scaling, some non-wrapping mode and metric-value text can clip at that width.
+
+### Fixed
+
+- Kept the status bar fixed and fully readable outside the scroll region, and preserved the chart's 120 px minimum height when the remaining content does not fit.
+- Removed the fixed main-window size/minimum that caused vertical clipping at high DPI and on smaller displays.
 
 ## [1.24.0] - 2026-12-01
 

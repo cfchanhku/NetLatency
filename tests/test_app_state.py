@@ -1018,7 +1018,9 @@ def test_metrics_heading_retranslates_and_fits_default_window():
 
         def assert_header_fits():
             app.root.update_idletasks()
-            assert app.root.winfo_width() == 480
+            usable_width, usable_height = app._screen_usable_size()
+            assert 0 < app.root.winfo_width() <= usable_width
+            assert 0 < app.root.winfo_height() <= usable_height
             header = app.lang_button.master
             button_font = app_module.tkfont.Font(
                 root=app.root,
@@ -1103,8 +1105,11 @@ def test_metrics_heading_retranslates_and_fits_default_window():
                 assert label_font.measure(label.cget("text")) <= (
                     label.winfo_width()
                 )
+                value_style = value_label.cget("style") or "TLabel"
+                value_font_spec = style.lookup(value_style, "font")
                 value_font = app_module.tkfont.Font(
-                    root=app.root, font=value_label.cget("font")
+                    root=app.root,
+                    font=value_font_spec or value_label.cget("font"),
                 )
                 available_width = min(
                     value_label.winfo_width(),

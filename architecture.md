@@ -1,6 +1,6 @@
 # Architecture
 
-Version: 1.24.0
+Version: 1.25.1
 
 ## Project Overview
 
@@ -54,12 +54,13 @@ tests/
 ├── test_lan_panel.py
 ├── test_pathmetrics.py
 ├── test_pulse.py
+├── test_layout.py
 └── test_rtt_benchmarks.py
 ```
 
 ## Module Responsibilities
 
-- `app.py`: Tkinter interface, probe controls, result queue polling, chart rendering, recording lifecycle, report window, Local Network and Request Path panels, live assessment verdict, and display statistics. The resizable main window defaults to 480 × 640 px.
+- `app.py`: Tkinter interface, probe controls, result queue polling, chart rendering, recording lifecycle, report window, Local Network and Request Path panels, live assessment verdict, and display statistics. The main window measures its content and sizes itself to the usable screen.
 - `advice.py`: pure, deterministic threshold grading and assessment-key generation; no Tkinter, I/O, subprocess, or localization dependency.
 - `monitor.py`: measures site TCP latency and bounded DNS/router TCP probes, caches resolved site addresses, and provides HKO NTP offset and time helpers; contains no GUI code.
 - `pathmetrics.py`: Tk-free, I/O-free helpers for WAN RTT deltas, clamping, one-way RTT and click-to-server estimates, formatting, and the DNS-cache heuristic.
@@ -73,17 +74,25 @@ tests/
 
 ### UI
 
-The app title is “Network Latency Monitor” in English and “網絡延遲監測器” in Traditional Chinese. The title and header label are refreshed through `retranslate_ui()`. The title, full-label 9-point language toggle, version/developer subtitle, Local Network panel, compact Request Path panel, and live assessment verdict fit at the resizable 480 × 640 px default and minimum window size. The visible Request Path panel remains below Local Network and above the verdict. It has four 9-point rows in order: Click -> Router, DNS Resolve + IP, Router -> Site (WAN), and Click -> Server (1-way), with a separator before the bold total. The Local Network panel has only gateway identity and Gateway RTT rows; per-run DNS and path diagnostics are shown once in Request Path in milliseconds. Language changes reformat cached values without recomputing them. Layout checks preserve at least 120 px for the chart in both languages.
+The app title is “Network Latency Monitor” in English and “網絡延遲監測器” in Traditional Chinese. The title and header label are refreshed through `retranslate_ui()`. The title, full-label 9-point language toggle, version/developer subtitle, Local Network panel, compact Request Path panel, and live assessment verdict share a responsive main window. The visible Request Path panel remains below Local Network and above the verdict. It has four 9-point rows in order: Click -> Router, DNS Resolve + IP, Router -> Site (WAN), and Click -> Server (1-way), with a separator before the bold total. The Local Network panel has only gateway identity and Gateway RTT rows; per-run DNS and path diagnostics are shown once in Request Path in milliseconds. Language changes reformat cached values without recomputing them.
+
+#### Window sizing and scrolling
+
+At startup, `LatencyApp` measures the requested widget sizes in the selected language, then clamps the client geometry to the smaller of Tk's `wm_maxsize()` and the screen size with reserved edge space (20 px horizontally and 80 px vertically for platform decorations and system areas). The startup geometry is centered within that usable area. Tk's current scaling and platform font metrics are used as reported by the widgets; the app does not impose a separate DPI multiplier. If the full content cannot fit, the main body is scrollable rather than opening off-screen. A later language change may grow the window to reveal the translated content, but never shrinks it automatically or exceeds the usable screen.
+
+The status label is in a fixed row outside the body Canvas and is not part of the scroll region. A vertical scrollbar is shown only when the inner frame's requested height exceeds the body viewport; the Canvas window tracks the viewport width, configured long labels wrap to that width, and the inner content height is at least the viewport height so the chart can expand into spare space. The chart has a 120 px requested minimum in the scrollable content. The minimum main-window size follows the code's policy: `min(320, usable_width)` horizontally and `min(status_requested_height + 124, usable_height)` vertically. If the usable screen is smaller than these targets, the minimum is reduced to the usable dimension.
+
+Main-body wheel input uses Windows `<MouseWheel>` deltas in 120-unit steps, macOS small-delta `<MouseWheel>` events, and Linux Button-4/Button-5. A body-only bind tag keeps Help and Report text scrolling independent. The layout regression test checks both languages while iterating Tk scaling values corresponding to 100%, 125%, and 150%, and checks status, chart, scrollbar, scroll-region, and language-toggle state. It changes Tk scaling after constructing the widgets, so it is not a fresh-start DPI test; see `TEST_REPORT.md` for measured startup geometry and validation limits. At the 320 px minimum width, some non-wrapping mode and metric-value text can clip horizontally at Tk scaling 2.0; the vertical scrollbar does not resolve that limitation.
 
 An empty Host submission keeps the existing status-bar message and opens one modal `tk.Toplevel` with localized title, body, and a single localized OK button. The dialog is transient, non-resizable, centered over the main window, and uses `grab_set()`; repeated Start attempts raise and focus the existing dialog. Return, Escape, and the window close control dismiss it and return focus to Host. Main-window close destroys the dialog before the root.
 
-The metrics panel heading uses the existing `metrics_title` i18n key, whose name remains unchanged for stability. Its English text is “Metrics (Latency in millisecond ms)” and its Traditional Chinese text is “指標（延遲，毫秒 ms）”; the Help window title uses the same wording. `retranslate_ui()` updates labels and values without resetting the stored measurements. At the 480 × 640 px main-window default, the Request Path panel fits in both languages while preserving the chart's 120 px requested height. The Help window remains 560 × 520 px and scrollable.
+The metrics panel heading uses the existing `metrics_title` i18n key, whose name remains unchanged for stability. Its English text is “Metrics (Latency in millisecond ms)” and its Traditional Chinese text is “指標（延遲，毫秒 ms）”; the Help window title uses the same wording. `retranslate_ui()` updates labels and values without resetting the stored measurements. The Request Path panel and other content remain reachable through the main-body scrollbar when they do not fit; the chart retains its 120 px requested minimum. The Help window remains 560 × 520 px and scrollable.
 
 ### Animations
 
 The Average value and Gateway (Router) RTT line use the ttk `PulseOn.TLabel` and `PulseOff.TLabel` styles, which differ only by foreground color. Their widget fonts are bold at their existing sizes: 10 pt for Average and 9 pt for Gateway RTT. While running, the styles alternate between red (`#c62828`) and dark grey (`#444444`) with a 500 ms `root.after` callback. This is a 2 Hz state-change rate, deliberately below the 3 Hz photosensitivity threshold.
 
-The six bold hyphens beside the Metrics heading are text items on a 150 × 24 px Canvas, set in a bold 14 pt font derived from `self._ui_font_family()`. Their horizontal spacing is based on the measured hyphen width plus an 8 px gap, with the six-item group centered in the Canvas. The header frame is 24 px high with its existing 4 px bottom spacing; the main window remains 480 × 640 px. The default grey is `#999999`; active pips use brighter green `#00a000`. On every 1000 ms pip tick, all six Canvas items are set to green or grey from `pulse.pip_states(self._pip_step)`.
+The six bold hyphens beside the Metrics heading are text items on a 150 × 24 px Canvas, set in a bold 14 pt font derived from `self._ui_font_family()`. Their horizontal spacing is based on the measured hyphen width plus an 8 px gap, with the six-item group centered in the Canvas. The header frame is 24 px high with its existing 4 px bottom spacing. The default grey is `#999999`; active pips use brighter green `#00a000`. On every 1000 ms pip tick, all six Canvas items are set to green or grey from `pulse.pip_states(self._pip_step)`.
 
 By default, `pip_states()` cumulatively fills the pips and holds the all-green state for one extra step. For six pips, the seven-step cycle is:
 
@@ -161,7 +170,7 @@ The Start controls provide `report.MODE_1MIN` (`"1min"`), `report.MODE_2MIN` (`"
 
 Timed samples are captured by the main thread as dictionaries containing `ts_hko`, `ts_local`, `latest`, `average`, `min`, `max`, `loss_rate`, `probes_total`, and `probes_ok`. Per-run NTP success and failure counts are tracked alongside these samples. The existing run diagnostics remain in Summary; the Request Path snapshot is rendered in its own localized section after Summary and before Assessment. It includes click-to-first-router-reply time, the Click -> Server (1-way) estimate and its DNS/path ingredients, DNS duration/IP/family and cache heuristic, the WAN delta and clamping state, probe method/port, and the run timestamp basis. The one-way value is available only after successful DNS resolution and a site RTT; DNS failure does not fall back to a hostname RTT. `report.build_report(meta, samples, lan=None)` keeps its optional `lan` argument and renders Summary, Request Path, Assessment, general RTT benchmarks, optional Local Network diagnostics, and the Samples table in that order. The Request Path method note identifies TCP port 443 for the site and the router TCP port or 10-second ICMP fallback; its WAN delta is explicitly indicative rather than exact. The report retains the booking-outcome caveat and uses HKO sample timestamps when available, otherwise local time. The recorded host metadata uses the resolved hostname, falling back to localized Unknown when empty; traceroute continues to receive the same resolved target.
 
-The single `ReportWindow` is a transient, read-only, scrollable 640×520 Tkinter window. Its Copy button sends the full report text to the system clipboard; Close clears the app's report-window reference and stored report data. If a report is already open, a newer report refreshes that window and raises it rather than creating a duplicate. Language changes regenerate the report in place and preserve the current scroll position. The main window's default and minimum geometry is 480×640 to fit the controls, Local Network and Request Path panels, verdict, chart, and footer.
+The single `ReportWindow` is a transient, read-only, scrollable 640×520 Tkinter window. Its Copy button sends the full report text to the system clipboard; Close clears the app's report-window reference and stored report data. If a report is already open, a newer report refreshes that window and raises it rather than creating a duplicate. Language changes regenerate the report in place and preserve the current scroll position. The main window fits its content to the usable screen and scrolls the body when the content exceeds the available height.
 
 Timed reports pass an in-memory `lan` mapping with `gateway_ip`, `router` (`manufacturer`, `model`, `friendly_name`, `source`), `gateway_rtt` (`min`, `avg`, `max`, `loss_pct`, `count`), and `traceroute` (`target`, `status`, `hops` containing `hop`, `ip`, and `rtts_ms`). `report.aggregate_gateway_rtt()` combines each 10-second gateway probe using the minimum of minima, mean of averages, maximum of maxima, mean loss, and total successful RTT count; an empty input has null latency values, 100% loss, and zero count.
 
@@ -275,10 +284,16 @@ Build on the target operating system by running `.\build_win.bat` on Windows
 or `./build_mac.sh` on macOS. Each script derives the artifact name from the
 version in `version.py` at build time.
 
-Windows produces `dist\NetLatency-<version>.exe` and a matching PyInstaller
-spec (ignored by `*.spec`). macOS produces `dist/NetLatency-<version>.app` and
-`NetLatency-<version>.dmg`. The Windows build is a one-file windowed
-executable. The macOS build is an onedir bundle with Tkinter collected,
+Windows produces the folder
+`dist\NetLatency-<version>\`, containing
+`NetLatency-<version>.exe` and its runtime files, plus a matching
+`NetLatency-<version>.spec` at the project root (ignored by `*.spec`).
+The Windows build grants the built-in Users group read and execute access to
+the complete bundle. Distribute the complete folder; the onedir build avoids
+one-file bootloader extraction into a temporary directory. macOS
+produces `dist/NetLatency-<version>.app` and `NetLatency-<version>.dmg`. The
+Windows and macOS builds are onedir windowed bundles. The macOS build has
+Tkinter collected,
 ad-hoc code signing and a staged DMG. It removes `build`, `dist`, and
 `dmg_root` before rebuilding, but leaves the tracked legacy root-level DMG
 untouched and refuses to overwrite a tracked versioned DMG. PyInstaller

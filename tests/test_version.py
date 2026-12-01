@@ -73,7 +73,16 @@ def test_build_scripts_use_dynamic_versioned_names_and_required_modes():
     assert '--version-file "build\\version_info.txt"' in windows
     assert "findstr /r /x" in windows
     assert 'set APP_VERSION| findstr /r /x "APP_VERSION=' in windows
-    assert "--onefile --windowed" in windows
+    assert "--onedir --windowed" in windows
+    assert "--onefile" not in windows
+    assert (
+        'dist\\NetLatency-%APP_VERSION%\\NetLatency-%APP_VERSION%.exe'
+        in windows
+    )
+    assert (
+        'icacls "dist\\NetLatency-%APP_VERSION%" /grant '
+        '"*S-1-5-32-545:(OI)(CI)RX" /T /C'
+    ) in windows
     assert 'NetLatency-%APP_VERSION%' in windows
     assert 'NetLatency-%APP_VERSION%.spec' in windows
     assert "*.spec" in gitignore

@@ -1,55 +1,83 @@
-# QA Test Report — 1.24.0
+# QA Test Report — 1.25.1
 
-**Version:** 1.24.0
-**Date:** 2026-12-01
+**Version:** 1.25.1
+**Date:** 2026-12-02
 
 ## Automated Results
 
 Compilation check: all top-level and test Python files compiled with
 `py_compile` — **PASS**.
 
-Test command: `python -m pytest tests -q` — **303 passed**. Network-related
-tests use mocks and do not perform live DNS, TCP, ICMP, NTP, subprocess, or
-HTTP requests.
+Test command: `python -m pytest tests -q` — **303 passed, 1 skipped**.
+Tk-dependent tests may be skipped when this validation interpreter cannot
+load its Tcl/Tk `init.tcl` library; the skip count varied between runs.
+Network-related tests use mocks and do not perform live DNS, TCP, ICMP, NTP,
+subprocess, or HTTP requests.
 
 | Current release check | Result |
 |---|---|
 | Python compilation | All top-level and test modules compiled with `py_compile` |
-| Full offline test suite | 303 passed |
-| Request Path report | New one-way value, definition, line order, missing inputs, and WAN clamp/estimate cases pass in both languages |
-| Help/localization | Formula, symmetry assumption, cache behavior, DNS failure, and exclusions covered in English and Traditional Chinese |
-| Version CLI and metadata | `py -m version` prints 1.24.0; architecture/changelog checks pass |
-| Artifact naming checks | Build scripts use version-derived names; docs and scripts contain no legacy fixed artifact names |
-| Windows bundle | `cmd /c build_win.bat` built `dist\NetLatency-1.24.0.exe` and `NetLatency-1.24.0.spec`; the spec is ignored by Git |
-| Windows version resources | `Get-Item` reports FileVersion/ProductVersion `1.24.0.0`, ProductName/FileDescription `Network Latency Monitor`, CompanyName `Tin 7 Development Team`, and versioned OriginalFilename |
-| Windows launch | A launch attempt showed PyInstaller's “Could not create temporary directory!” error; the app subtitle could not be checked |
-| macOS bundle metadata | `bash -n build_mac.sh` passed; Info.plist mutation and codesign verification were not run on Windows |
+| Full offline test suite | 303 passed, 1 skipped in the latest run; Tcl/Tk initialization is unavailable in this interpreter |
+| Layout regression test | Checks both languages, status visibility, chart minimum, scrollbar state, compact resize, screen bounds, cached values, and animation jobs. It changes Tk scaling after widget construction and does not establish fresh-start DPI behavior. |
+| Request Path and localization | Bilingual value formatting, cache behavior, DNS failure, estimate handling, and Help/Report text are covered by automated tests |
+| Version CLI and metadata | `py -m version` prints 1.25.1; architecture/changelog consistency is checked |
+| Artifact naming checks | Build scripts use version-derived names; root Markdown and scripts are checked for legacy fixed artifact names |
+| Packaging | Windows PyInstaller 6.22.3 onedir build succeeded and produced the expected versioned folder; standard-user bundle permissions are set by the build script |
 
-The version test confirms the release version and its architecture/changelog
-references are consistent. The Windows semver check accepted a valid version
-and rejected an invalid one.
+## Geometry Matrix
 
-## Manual Checklist
+The Windows measurements below came from fresh Tk processes on a 1267×888
+display, with Tk scaling set before constructing the app. They are scripted
+widget-geometry measurements, not screenshots or physical monitor-scaling
+tests. `Body request` is the body's requested width × height; `Window` is the
+launched window width × height; status is allocated/requested height; edge is
+the window's right/bottom screen coordinate.
 
-The source GUI geometry test ran at a 480 × 640 px client size in English and
-Traditional Chinese. The main window remains 480 × 640 px by default and has a
-480 × 640 px minimum. It measured the longest labels and values, including a
-maximum-length IPv6 address and a two-line Click -> Server total. The
-versioned Windows executable was built, but its launch displayed a PyInstaller
-temporary-directory error; its panel appearance could not be verified.
+| Platform | Language | Tk scaling | Body request | Window | Status px | Chart px | Scrollbar | Right/bottom edge |
+|---|---|---:|---:|---:|---:|---:|---|---:|
+| Windows | English | 1.33 (100%) | 417×629 | 436×657 | 24/24 | 122 | No | 859,763 |
+| Windows | Traditional Chinese | 1.33 (100%) | 422×647 | 441×676 | 25/25 | 122 | No | 862,773 |
+| Windows | English | 1.67 (125%) | 510×689 | 529×720 | 27/27 | 122 | No | 906,795 |
+| Windows | Traditional Chinese | 1.67 (125%) | 522×729 | 541×763 | 30/30 | 122 | No | 912,816 |
+| Windows | English | 2.0 (150%) | 611×772 | 630×807 | 31/31 | 122 | No | 956,838 |
+| Windows | Traditional Chinese | 2.0 (150%) | 610×807 | 629×808 | 33/33 | 122 | Yes | 956,839 |
+| macOS | English | 1.33 (100%) | Not run | Not run | Not run | Not run | Not run | Not run |
+| macOS | Traditional Chinese | 1.33 (100%) | Not run | Not run | Not run | Not run | Not run | Not run |
+| macOS | English | 1.67 (125%) | Not run | Not run | Not run | Not run | Not run | Not run |
+| macOS | Traditional Chinese | 1.67 (125%) | Not run | Not run | Not run | Not run | Not run | Not run |
+| macOS | English | 2.0 (150%) | Not run | Not run | Not run | Not run | Not run | Not run |
+| macOS | Traditional Chinese | 2.0 (150%) | Not run | Not run | Not run | Not run | Not run | Not run |
+
+At the 320 px minimum width, the status remained allocated at its requested
+height, the chart remained 122 px high, and vertical scrolling was enabled.
+However, at Tk scaling 2.0 some unwrapped text is wider than its control:
+English “Manual” text measured 58 px in a 13 px widget and “-- ms” measured
+46 px in a 20 px value label; the Traditional Chinese Probes value measured
+42 px in a 5 px value widget. The scrollbar only addresses vertical overflow.
+In a 768 px-high screen simulation, the startup window stayed within the
+usable screen bounds; the bottom edge was at or above 719 px.
+
+## Manual Checks
+
+Fresh-process geometry checks were performed on Windows with Tk scaling set
+before widget construction; no separate visual/manual desktop inspection was
+performed and the layout did not connect to a network. The automated layout
+test changes Tk scaling after widget construction, and it skipped in the
+latest test run because Tcl/Tk could not be initialized. macOS was unavailable
+for visual or source-GUI verification.
 
 ### Request Path panel
 
 | Check | Result |
 |---|---|
-| English and Traditional Chinese labels/values at 480 × 640 | Four rows, separator, bold total, label/value wrapping, two-row Local Network panel, and >=120 px chart verified by Tk geometry tests |
+| Panel content and wrapping | Four rows, separator, bold total, label/value wrapping, two-row Local Network panel, and >=120 px chart verified by Tk geometry tests |
 | Pending -> DNS/site-RTT/router/WAN values | Automated state transitions pass; DNS failure is unavailable without a partial RTT/2 fallback |
 | Stop, Reset, and language toggle | Stop retains; Reset clears; language toggle changes text without changing cached inputs |
 | Report line | Bilingual Click -> Server one-way line and definition appear after WAN and before the method note; missing total/site RTT uses localized unavailable text |
 | Help explanation | Bilingual formula, symmetry assumption, cold/cached DNS behavior, failed-lookup behavior, and excluded phases verified |
 | Widget counts | Before: 4 Local Network labels + 6 Request Path labels = 10 widgets and 7 visible rows. After: 2 Local Network labels + 8 Request Path labels + 1 separator = 11 widgets and 6 visible rows |
-| Measured UI geometry | Both languages: 480 × 640 window, 476 × 122 chart, 2 Local Network children, 9 Request Path children. English longest label 122/126 px; Traditional Chinese 152/156 px. Longest DNS/IPv6 value: 165/169 px English and 199/203 px Chinese. Click -> Server total: 287 px in a 197 px column (34 px high) English; 323 px in a 163 px column (36 px high) Chinese; both wrap without growing the window |
-| Live host run | Not completed: the desktop accessibility view exposed no app controls/text and screenshot capture was unavailable, so no real-host readings or both-language visual clipping check could be recorded |
+| Resizing | Automated layout test checks the scrollregion, fixed status row, and >=120 px chart after a compact resize; it does not scroll each section into view or test fresh construction at each DPI setting |
+| Live host run | Not performed; no real-host readings were collected |
 
 ### Per-run diagnostics
 
@@ -64,12 +92,10 @@ temporary-directory error; its panel appearance could not be verified.
   calculation. The visible total row shows both components and the estimate
   marker.
 - **Programmatically verified:** English and Traditional Chinese Request Path
-  labels and values fit at 480 × 640 px, with the chart retaining at least
-  120 px.
-- **Not manually verified:** `python app.py` with a live host; Click -> Router,
-  DNS, WAN, Click -> Server, Latest, Average, and Gateway RTT sample values;
-  clipping in the running source app; or the versioned executable's UI. The
-  executable displayed “Could not create temporary directory!” on launch.
+  labels and values wrap within the available width, with the chart retaining
+  at least 120 px.
+- **Not manually verified:** `python app.py` with a live host or visual
+  inspection of the packaged executable.
 
 ### Host active indicator
 
@@ -105,15 +131,20 @@ temporary-directory error; its panel appearance could not be verified.
 
 ## Known Limitations
 
+- Windows validation used programmatic Tk geometry checks rather than manual
+  visual inspection or changing the physical display scaling setting.
+- At the 320 px minimum width, some non-wrapping control and metric-value text
+  clips horizontally at Tk scaling 2.0; the vertical scrollbar does not fix
+  this. The fresh-start measurements do not establish that every widget is
+  free from clipping at other screen sizes or native DPI configurations.
+- macOS was not visually verified; native Aqua label and scrollbar rendering
+  may differ from the Windows Tk theme.
+- No live-host measurement or packaged-executable UI check was performed.
 - On macOS, the native Aqua theme may ignore ttk `fieldbackground`. In that
   case, the visible indicator is the 2 px yellow Frame halo around the field,
   rather than a full-field fill. This is by design, not a defect. The halo
   fallback is implemented unconditionally; the actual macOS rendering was
   not visually inspected during this run.
-- The versioned executable displayed a PyInstaller temporary-directory error
-  during launch, so its panel could not be visually verified.
-- The macOS build and ad-hoc signing were not run on this Windows machine.
-  The tracked legacy root DMG and app bundle were not rebuilt.
 - The field intentionally stays yellow when focus moves elsewhere until
   Reset, Stop, timed auto-stop, or window close. It is a lifecycle indicator,
   not a focus indicator.
@@ -158,4 +189,4 @@ temporary-directory error; its panel appearance could not be verified.
 ## Version Consistency
 
 `version.py`, the `Version:` header in `architecture.md`, and the
-`changelog.md` release entry all specify **1.24.0**.
+`changelog.md` release entry all specify **1.25.1**.
