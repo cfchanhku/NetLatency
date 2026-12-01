@@ -54,6 +54,10 @@ def _report_meta():
         "router_site_wan_ms": 11.5,
         "request_path": {
             "click_to_router_ms": 25.75,
+            "click_to_server_ms": 10.4,
+            "click_to_server_dns_ms": 0.4,
+            "click_to_server_path_ms": 10.0,
+            "site_rtt_ms": 20.0,
             "dns_ms": 0.6,
             "dns_ip": "203.0.113.8",
             "dns_family": "ipv4",
@@ -178,10 +182,33 @@ def test_request_path_section_is_after_summary_before_assessment(monkeypatch):
     )
     assert "CLICK -> ROUTER: 25.75 ms (click to first router reply)" in text
     assert (
+        "CLICK -> SERVER (1-WAY): 10.4 ms "
+        "(DNS 0.4 ms + path 10.0 ms) (est.)"
+    ) in text
+    click_server_line = (
+        "Click -> Server (one-way): 10.4 ms "
+        "(DNS 0.4 ms + network 10.0 ms; estimate)"
+    )
+    definition_line = (
+        "Definition: time from Start until the first request packet "
+        "reaches the server"
+    )
+    section = text.split("## Request Path", 1)[1].split(
+        "## Assessment", 1
+    )[0]
+    assert click_server_line in section
+    assert definition_line in section
+    assert (
+        section.index("ROUTER -> SITE (WAN):")
+        < section.index(click_server_line)
+        < section.index(definition_line)
+        < section.index("Method:")
+    )
+    assert (
         "DNS RESOLVE: 0.60 ms · 203.0.113.8 (IPv4) · "
         "likely OS cache hit (heuristic)"
     ) in text
-    assert "ROUTER -> SITE (WAN): 11.50 ms (estimate)" in text
+    assert "ROUTER -> SITE (WAN): 11.50 ms (est.)" in text
     assert "router RTT uses TCP port 443" in text
     assert "indicative, not exact" in text
     assert (
@@ -196,6 +223,24 @@ def test_request_path_section_uses_traditional_chinese(monkeypatch):
 
     assert "## 請求路徑" in text
     assert "按下開始 -> 路由器: 25.75 毫秒（按下開始至首次收到路由器回覆）" in text
+    assert (
+        "按下開始 -> 伺服器（單程）: 10.4毫秒"
+        "：DNS 0.4毫秒 + 路徑 10.0毫秒（估算）"
+    ) in text
+    click_server_line = (
+        "按下開始 -> 伺服器（單程）: "
+        "10.4毫秒（DNS 0.4毫秒 + 網絡 10.0毫秒；估算）"
+    )
+    definition_line = "定義：由按下開始至第一個請求封包到達伺服器的時間"
+    section = text.split("## 請求路徑", 1)[1].split("## 網絡評估", 1)[0]
+    assert click_server_line in section
+    assert definition_line in section
+    assert (
+        section.index("路由器 -> 網站（廣域網）:")
+        < section.index(click_server_line)
+        < section.index(definition_line)
+        < section.index("方法：")
+    )
     assert "DNS 解析: 0.60 毫秒 · 203.0.113.8（IPv4）· 可能命中作業系統快取" in text
     assert "路由器 -> 網站（廣域網）: 11.50 毫秒（估算）" in text
     assert "網站 RTT 使用 TCP 連接埠 443" in text
@@ -210,6 +255,9 @@ def test_request_path_missing_data_and_clamped_wan_are_localized(
     meta = _report_meta()
     meta["request_path"] = {
         "click_to_router_ms": None,
+        "click_to_server_ms": None,
+        "click_to_server_dns_ms": None,
+        "click_to_server_path_ms": None,
         "dns_ms": None,
         "dns_ip": None,
         "dns_family": None,
@@ -228,15 +276,72 @@ def test_request_path_missing_data_and_clamped_wan_are_localized(
         "## Assessment", 1
     )[0]
     assert "CLICK -> ROUTER: N/A (click to first router reply)" in section
+    assert "CLICK -> SERVER (1-WAY): N/A" in section
     assert "DNS RESOLVE: N/A · N/A (N/A) · N/A" in section
-    assert "ROUTER -> SITE (WAN): <= 0 ms (probe noise) (estimate)" in section
+    assert "ROUTER -> SITE (WAN): <= 0 ms (probe noise) (est.)" in section
+    assert "Click -> Server (one-way): N/A" in section
     assert "timestamp basis: local, 2026-11-25 18:30:00.000" in section
     assert "None" not in section
 
     monkeypatch.setattr(i18n, "_current", "zh_HK")
     text = build_report(meta, [])
     assert "<= 0 毫秒（探測雜訊）（估算）" in text
+    assert "按下開始 -> 伺服器（單程）: 不適用" in text
     assert "不適用" in text
+
+
+@pytest.mark.parametrize(
+    ("field", "value"),
+    (
+        ("click_to_server_ms", None),
+        ("site_rtt_ms", None),
+    ),
+)
+def test_click_to_server_report_requires_total_and_site_rtt(
+    monkeypatch, field, value
+):
+    monkeypatch.setattr(i18n, "_current", "en")
+    meta = _report_meta()
+    meta["request_path"][field] = value
+
+    text = build_report(meta, [])
+    section = text.split("## Request Path", 1)[1].split(
+        "## Assessment", 1
+    )[0]
+
+    assert "Click -> Server (one-way): N/A" in section
+
+
+@pytest.mark.parametrize(
+    ("wan_source", "wan_estimated", "wan_clamped"),
+    (
+        ("tcp", False, False),
+        ("icmp", True, False),
+        ("tcp", True, True),
+    ),
+)
+def test_click_to_server_estimate_is_independent_of_wan_state(
+    monkeypatch, wan_source, wan_estimated, wan_clamped
+):
+    monkeypatch.setattr(i18n, "_current", "en")
+    meta = _report_meta()
+    meta["request_path"].update(
+        wan_source=wan_source,
+        wan_estimated=wan_estimated,
+        wan_clamped=wan_clamped,
+    )
+
+    text = build_report(meta, [])
+    section = text.split("## Request Path", 1)[1].split(
+        "## Assessment", 1
+    )[0]
+
+    assert (
+        "Click -> Server (one-way): 10.4 ms "
+        "(DNS 0.4 ms + network 10.0 ms; estimate)"
+    ) in section
+    if wan_clamped:
+        assert "ROUTER -> SITE (WAN): <= 0 ms (probe noise) (est.)" in section
 
 
 def _lan_data():

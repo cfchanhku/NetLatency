@@ -63,6 +63,30 @@ def test_one_way_estimate_is_half_rtt_or_unavailable(rtt, estimate):
     assert pathmetrics.one_way_estimate(rtt) == estimate
 
 
+@pytest.mark.parametrize(
+    ("dns_ms", "site_rtt_ms", "expected"),
+    (
+        (0.4, 20.0, 10.4),
+        (0.0, 20.0, 10.0),
+        (0.0, 0.0, 0.0),
+        (None, 20.0, None),
+        (0.4, None, None),
+        (math.nan, 20.0, None),
+        (0.4, math.inf, None),
+        (math.inf, 20.0, None),
+        (0.4, math.nan, None),
+        (-0.1, 20.0, None),
+    ),
+)
+def test_click_to_server_one_way_uses_dns_plus_half_site_rtt(
+    dns_ms, site_rtt_ms, expected
+):
+    assert (
+        pathmetrics.click_to_server_one_way_ms(dns_ms, site_rtt_ms)
+        == expected
+    )
+
+
 def test_format_ms_uses_stable_precision_and_returns_none_for_missing():
     assert pathmetrics.format_ms(1.256) == "1.3 ms"
     assert pathmetrics.format_ms(1.256, digits=2) == "1.26 ms"

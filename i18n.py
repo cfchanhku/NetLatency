@@ -14,26 +14,29 @@ TRANSLATIONS: dict[str, dict[str, str]] = {
         "lan_panel_title": "Local Network",
         "path_panel_title": "Request Path",
         "path_click_router": "Click -> Router",
+        "path_click_server": "Click -> Server (1-way)",
         "path_dns": "DNS Resolve + IP",
         "path_wan": "Router -> Site (WAN)",
         "path_pending": "—",
         "path_unavailable": "Not available",
         "path_ms_format": "{value} {unit}",
         "path_click_router_value": "{value}",
+        "path_click_server_value": (
+            "{value} (DNS {dns} + path {path}){estimate}"
+        ),
         "path_dns_value": "{duration} · {ip}{cache_marker}",
         "path_wan_value": "{value}{estimate}",
         "path_cached_marker": " (cached)",
-        "path_estimate_marker": " (estimate)",
+        "path_estimate_marker": " (est.)",
         "lan_gateway": "Gateway (Router)",
         "lan_gateway_rtt": "Gateway (Router) RTT",
         "lan_router_unknown": "Unknown model",
         "lan_unknown": "Unknown",
         "lan_no_data": "No data",
         "run_click_router_label": "CLICK -> ROUTER",
+        "run_click_server_label": "CLICK -> SERVER (1-WAY)",
         "run_dns_resolve_label": "DNS RESOLVE",
         "run_router_site_wan_label": "ROUTER -> SITE (WAN)",
-        "run_diag_label_value": "{label}: {value}",
-        "run_diag_pair": "{click} · {wan}",
         "run_diag_unavailable": "N/A",
         "run_click_router_value": "{value:.3f} {unit}",
         "run_dns_resolve_value": "{duration:.3f} {unit} · {ip}",
@@ -52,10 +55,20 @@ TRANSLATIONS: dict[str, dict[str, str]] = {
         "request_path_site_tcp": "TCP port 443",
         "request_path_router_tcp": "TCP port {port}",
         "request_path_router_icmp": "10 s ICMP RTT fallback",
+        "request_path_click_server_label": "Click -> Server (one-way)",
+        "request_path_click_server_value": (
+            "{total} (DNS {dns} + network {network}; estimate)"
+        ),
+        "request_path_click_server_definition": (
+            "Definition: time from Start until the first request packet "
+            "reaches the server"
+        ),
         "request_path_method_note": (
             "Method: Site RTT uses {site}; router RTT uses {router}. "
             "A router-to-site figure derived from two different probe types "
-            "is indicative, not exact."
+            "is indicative, not exact. Click -> Server total is DNS duration "
+            "plus half the TCP site RTT; it excludes TCP handshake completion, "
+            "TLS, server processing, and body download."
         ),
         "request_path_timestamp_hko": "HKO",
         "request_path_timestamp_local": "local",
@@ -129,12 +142,21 @@ TRANSLATIONS: dict[str, dict[str, str]] = {
             "calculated as RTT_wan = RTT_site - RTT_router; non-positive "
             "results are clamped to 0 as probe noise. One-way delay can be "
             "estimated as RTT/2, but this is not a measurement and assumes "
-            "a symmetric path. ICMP and TCP probes may use different router "
+            "a symmetric path. Click -> Server (one-way) estimates the time "
+            "from Start until the first request packet reaches the server "
+            "as DNS lookup duration + site TCP RTT/2. It assumes a symmetric "
+            "path and excludes TCP handshake completion, TLS, server "
+            "processing, and body download. A cold DNS lookup may take "
+            "longer; a cached lookup can be near zero. DNS is measured once "
+            "per run and refreshed after 300 seconds or three consecutive "
+            "TCP failures. If DNS fails, the hostname fallback hides lookup "
+            "time inside the RTT, so Click -> Server shows Not available "
+            "rather than a partial number. ICMP and TCP probes may use different "
+            "router "
             "code paths, so the router figure and WAN difference are "
             "indicative, not exact. TCP probes to router ports may be "
             "filtered; if unavailable, the app falls back to the 10 s ICMP "
-            "RTT. DNS is usually an OS cache hit, so a near-zero lookup time "
-            "is normal."
+            "RTT."
         ),
         "rtt_benchmarks_title": "General RTT Benchmarks",
         "rtt_range_best": "Best (< 20 ms)",
@@ -380,12 +402,16 @@ TRANSLATIONS: dict[str, dict[str, str]] = {
         "lan_panel_title": "本機網絡",
         "path_panel_title": "請求路徑",
         "path_click_router": "按下開始 -> 路由器",
+        "path_click_server": "按下開始 -> 伺服器（單程）",
         "path_dns": "DNS 解析 + IP",
         "path_wan": "路由器 -> 網站（廣域網）",
         "path_pending": "—",
         "path_unavailable": "無法取得",
         "path_ms_format": "{value}{unit}",
         "path_click_router_value": "{value}",
+        "path_click_server_value": (
+            "{value}：DNS {dns} + 路徑 {path}{estimate}"
+        ),
         "path_dns_value": "{duration} · {ip}{cache_marker}",
         "path_wan_value": "{value}{estimate}",
         "path_cached_marker": "（快取）",
@@ -396,10 +422,9 @@ TRANSLATIONS: dict[str, dict[str, str]] = {
         "lan_unknown": "不詳",
         "lan_no_data": "尚無數據",
         "run_click_router_label": "按下開始 -> 路由器",
+        "run_click_server_label": "按下開始 -> 伺服器（單程）",
         "run_dns_resolve_label": "DNS 解析",
         "run_router_site_wan_label": "路由器 -> 網站（廣域網）",
-        "run_diag_label_value": "{label}：{value}",
-        "run_diag_pair": "{click} · {wan}",
         "run_diag_unavailable": "不適用",
         "run_click_router_value": "{value:.3f}{unit}",
         "run_dns_resolve_value": "{duration:.3f}{unit} · {ip}",
@@ -418,9 +443,18 @@ TRANSLATIONS: dict[str, dict[str, str]] = {
         "request_path_site_tcp": "TCP 連接埠 443",
         "request_path_router_tcp": "TCP 連接埠 {port}",
         "request_path_router_icmp": "10 秒 ICMP RTT 後備值",
+        "request_path_click_server_label": "按下開始 -> 伺服器（單程）",
+        "request_path_click_server_value": (
+            "{total}（DNS {dns} + 網絡 {network}；估算）"
+        ),
+        "request_path_click_server_definition": (
+            "定義：由按下開始至第一個請求封包到達伺服器的時間"
+        ),
         "request_path_method_note": (
             "方法：網站 RTT 使用 {site}；路由器 RTT 使用 {router}。"
             "由兩種不同探測方式推算的路由器至網站數值只供參考，並非精確值。"
+            "「按下開始 -> 伺服器」總時間為 DNS 解析時間加上 TCP 網站 RTT 的一半；"
+            "不包括 TCP 握手完成、TLS、伺服器處理或下載內容的時間。"
         ),
         "request_path_timestamp_hko": "香港天文台（HKO）",
         "request_path_timestamp_local": "本機",
@@ -488,10 +522,17 @@ TRANSLATIONS: dict[str, dict[str, str]] = {
             "DNS 解析會顯示主機名稱解析時間、IP 位址及位址系列。「路由器 -> 網站"
             "（廣域網）」按 RTT_wan = RTT_site - RTT_router 計算；結果小於或等於"
             "零時會以 0 顯示，並標示為探測雜訊。單程延遲可用 RTT/2 估算，但這"
-            "並非實測，而且假設來回路徑對稱。ICMP 與 TCP 探測可能經過路由器內"
+            "並非實測，而且假設來回路徑對稱。「按下開始 -> 伺服器（單程）」估算"
+            "由按下開始至第一個請求封包到達伺服器的時間，公式為 DNS 解析時間 + "
+            "網站 TCP RTT/2。此估算假設來回路徑對稱，不包括 TCP 握手完成、TLS、"
+            "伺服器處理或下載內容的時間。冷快取時 DNS 解析可能較慢；命中快取時"
+            "則可能接近 0。DNS 每次記錄開始時解析一次，並於 300 秒後或連續三次 "
+            "TCP 失敗後重新解析。DNS 失敗時會改用主機名稱探測，DNS 時間會隱藏在"
+            "RTT 之中，因此「按下開始 -> 伺服器」會顯示「無法取得」，不會顯示"
+            "部分數值。ICMP 與 TCP 探測可能經過路由器內"
             "不同處理路徑，因此路由器數值及廣域網差值只供參考，並非精確值。"
             "路由器可能過濾 TCP 探測連接埠；若 TCP 探測不可用，程式會改用 10 秒"
-            "ICMP RTT 後備值。DNS 通常命中作業系統快取，因此接近 0 的解析時間屬正常。"
+            "ICMP RTT 後備值。"
         ),
         "rtt_benchmarks_title": "一般往返時間基準",
         "rtt_range_best": "最佳（< 20 毫秒）",

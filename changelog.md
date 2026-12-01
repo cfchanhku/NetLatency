@@ -2,7 +2,31 @@
 
 All notable changes to this project are documented here. This project follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
-Version: 1.21.0
+Version: 1.24.0
+
+## [1.24.0] - 2026-12-01
+
+### Changed
+
+- Windows and macOS build artifacts now include the version from `version.py` (`NetLatency-<version>.exe` / `.app` / `.dmg`); unversioned artifacts are no longer produced.
+- Windows executable version resources and macOS bundle version fields are derived from `version.py`.
+
+## [1.23.0] - 2026-12-01
+
+### Changed
+
+- Build scripts derive and validate the release version from `version.py` and use versioned Windows and macOS artifact names
+- The macOS build stages release files under `build/` and preserves the tracked legacy DMG and app bundle
+
+## [1.22.0] - 2026-12-01
+
+### Added
+
+- Added the Click -> Server one-way report line and definition, showing the cached total with DNS and network components
+
+### Changed
+
+- Consolidated the Request Path panel to four rows and removed duplicate seconds-based diagnostics from the Local Network frame
 
 ## [1.21.0] - 2026-11-30
 

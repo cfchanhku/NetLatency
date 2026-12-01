@@ -1,3 +1,3 @@
-First launch: right-click NetLatency.app -> Open -> Open.
+First launch: right-click the versioned NetLatency-<version>.app bundle -> Open -> Open.
 If macOS reports "damaged", run in Terminal:
-  xattr -cr /Applications/NetLatency.app
+  xattr -cr "/Applications/NetLatency-<version>.app"

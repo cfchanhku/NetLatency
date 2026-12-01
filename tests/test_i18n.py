@@ -99,13 +99,23 @@ def test_local_network_translation_keys_exist_in_both_languages():
         assert all(translations[key] for key in required_keys)
 
 
+def test_click_to_server_translations_exist_in_both_languages():
+    required_keys = {
+        "path_click_server",
+        "path_click_server_value",
+        "run_click_server_label",
+    }
+
+    for translations in i18n.TRANSLATIONS.values():
+        assert required_keys <= translations.keys()
+        assert all(translations[key] for key in required_keys)
+
+
 def test_run_diagnostic_translation_keys_exist_in_both_languages():
     required_keys = {
         "run_click_router_label",
         "run_dns_resolve_label",
         "run_router_site_wan_label",
-        "run_diag_label_value",
-        "run_diag_pair",
         "run_diag_unavailable",
         "run_click_router_value",
         "run_dns_resolve_value",
@@ -360,6 +370,9 @@ def test_request_path_translation_keys_exist_and_are_nonempty():
         "request_path_site_tcp",
         "request_path_router_tcp",
         "request_path_router_icmp",
+        "request_path_click_server_label",
+        "request_path_click_server_value",
+        "request_path_click_server_definition",
         "request_path_method_note",
         "request_path_timestamp_hko",
         "request_path_timestamp_local",
@@ -376,6 +389,22 @@ def test_help_bodies_are_substantive():
         for key, value in language.items():
             if key.startswith("help_") and key.endswith("_body"):
                 assert len(value) > 80
+
+    english = i18n.TRANSLATIONS["en"]["help_request_path_body"]
+    assert "DNS lookup duration + site TCP RTT/2" in english
+    assert "symmetric path" in english
+    assert "cold DNS lookup" in english
+    assert "cached lookup" in english
+    assert "Not available rather than a partial number" in english
+    assert "TCP handshake completion, TLS, server processing" in english
+
+    chinese = i18n.TRANSLATIONS["zh_HK"]["help_request_path_body"]
+    assert "DNS 解析時間 + 網站 TCP RTT/2" in chinese
+    assert "來回路徑對稱" in chinese
+    assert "冷快取" in chinese
+    assert "命中快取" in chinese
+    assert "無法取得" in chinese
+    assert "TLS" in chinese
 
 
 def test_language_switch_returns_localized_app_title():

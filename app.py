@@ -125,6 +125,10 @@ class LatencyApp:
             background="#f0f0f0",
             foreground="#202020",
         )
+        style.configure(
+            "PathTotal.TLabel",
+            font=self._ui_font(9, "bold"),
+        )
         for widget_class in ("TEntry", "TCombobox"):
             style.configure(
                 f"HostActive.{widget_class}",
@@ -219,9 +223,10 @@ class LatencyApp:
         )
         self._gateway_line_var = tk.StringVar(value="")
         self._gateway_rtt_line_var = tk.StringVar(value="")
-        self._path_diagnostics_line_var = tk.StringVar(value="")
-        self._dns_resolve_line_var = tk.StringVar(value="")
         self._path_click_router_var = tk.StringVar(
+            value=i18n.t("path_pending")
+        )
+        self._path_click_server_var = tk.StringVar(
             value=i18n.t("path_pending")
         )
         self._path_dns_var = tk.StringVar(value=i18n.t("path_pending"))
@@ -453,22 +458,6 @@ class LatencyApp:
             font=self._ui_font(9, "bold"),
         )
         self.gateway_rtt_line_label.grid(row=1, column=0, sticky="w")
-        self.path_diagnostics_line_label = ttk.Label(
-            self.lan_frame,
-            textvariable=self._path_diagnostics_line_var,
-            anchor="w",
-            font=self._ui_font(8),
-            wraplength=430,
-        )
-        self.path_diagnostics_line_label.grid(row=2, column=0, sticky="w")
-        self.dns_resolve_line_label = ttk.Label(
-            self.lan_frame,
-            textvariable=self._dns_resolve_line_var,
-            anchor="w",
-            font=self._ui_font(8),
-            wraplength=430,
-        )
-        self.dns_resolve_line_label.grid(row=3, column=0, sticky="w")
         self.path_frame = ttk.LabelFrame(
             content,
             text="",
@@ -480,6 +469,7 @@ class LatencyApp:
             ("click_router", "path_click_router", self._path_click_router_var),
             ("dns", "path_dns", self._path_dns_var),
             ("wan", "path_wan", self._path_wan_var),
+            ("click_server", "path_click_server", self._path_click_server_var),
         )
         self._path_label_keys = {
             name: label_key
@@ -488,21 +478,39 @@ class LatencyApp:
         self.path_labels: dict[str, ttk.Label] = {}
         self.path_value_labels: dict[str, ttk.Label] = {}
         for row, (name, _label_key, value_var) in enumerate(path_rows):
+            grid_row = row
+            if name == "click_server":
+                self.path_separator = ttk.Separator(
+                    self.path_frame,
+                    orient="horizontal",
+                )
+                self.path_separator.grid(
+                    row=row,
+                    column=0,
+                    columnspan=2,
+                    sticky="ew",
+                    pady=(2, 2),
+                )
+                grid_row += 1
             label = ttk.Label(
                 self.path_frame,
                 text="",
                 anchor="w",
                 font=self._ui_font(9),
             )
-            label.grid(row=row, column=0, sticky="w", padx=(0, 6))
+            label.grid(row=grid_row, column=0, sticky="w", padx=(0, 6))
             value_label = ttk.Label(
                 self.path_frame,
                 textvariable=value_var,
                 anchor="w",
-                font=self._ui_font(9),
-                wraplength=330,
+                style=(
+                    "PathTotal.TLabel"
+                    if name == "click_server"
+                    else "TLabel"
+                ),
+                wraplength=220,
             )
-            value_label.grid(row=row, column=1, sticky="w")
+            value_label.grid(row=grid_row, column=1, sticky="w")
             self.path_labels[name] = label
             self.path_value_labels[name] = value_label
         self.verdict_label = ttk.Label(
@@ -590,8 +598,9 @@ class LatencyApp:
         self.verdict_label.configure(font=self._ui_font(9))
         for label in self.path_labels.values():
             label.configure(font=self._ui_font(9))
-        for label in self.path_value_labels.values():
-            label.configure(font=self._ui_font(9))
+        for name, label in self.path_value_labels.items():
+            if name != "click_server":
+                label.configure(font=self._ui_font(9))
         self.metric_value_labels["average"].configure(
             font=self._ui_font(10, "bold")
         )
@@ -681,8 +690,7 @@ class LatencyApp:
             button.configure(text=i18n.t(self._mode_label_keys[mode]))
         self.lan_frame.configure(text=i18n.t("lan_panel_title"))
         self._refresh_local_network_panel()
-        self._refresh_run_diagnostics()
-        self._refresh_path_panel()
+        self._refresh_path_panel(recompute=False)
         self._render_assessment()
         self.reset_button.configure(text=i18n.t("reset_button"))
         self.help_button.configure(text=i18n.t("help"))
@@ -784,53 +792,6 @@ class LatencyApp:
             format_gateway_rtt_line(self._gateway_rtt, i18n.t)
         )
 
-    def _refresh_run_diagnostics(self) -> None:
-        unavailable = i18n.t("run_diag_unavailable")
-        click_value = (
-            unavailable
-            if self._run_click_router_s is None
-            else i18n.t("run_click_router_value").format(
-                value=self._run_click_router_s,
-                unit=i18n.t("report_seconds_unit"),
-            )
-        )
-        if self._run_dns_resolve_s is None or self._run_dns_ip is None:
-            dns_value = unavailable
-        else:
-            dns_value = i18n.t("run_dns_resolve_value").format(
-                duration=self._run_dns_resolve_s,
-                unit=i18n.t("report_seconds_unit"),
-                ip=self._run_dns_ip,
-            )
-        wan_value = (
-            unavailable
-            if self._run_router_site_wan_ms is None
-            else i18n.t("run_router_site_wan_value").format(
-                value=self._run_router_site_wan_ms,
-                unit=i18n.t("report_ms_unit"),
-            )
-        )
-        click_line = i18n.t("run_diag_label_value").format(
-            label=i18n.t("run_click_router_label"),
-            value=click_value,
-        )
-        wan_line = i18n.t("run_diag_label_value").format(
-            label=i18n.t("run_router_site_wan_label"),
-            value=wan_value,
-        )
-        self._path_diagnostics_line_var.set(
-            i18n.t("run_diag_pair").format(
-                click=click_line,
-                wan=wan_line,
-            )
-        )
-        self._dns_resolve_line_var.set(
-            i18n.t("run_diag_label_value").format(
-                label=i18n.t("run_dns_resolve_label"),
-                value=dns_value,
-            )
-        )
-
     def _format_path_ms(self, value: object) -> str | None:
         formatted = pathmetrics.format_ms(value, digits=1)
         if formatted is None:
@@ -839,6 +800,56 @@ class LatencyApp:
         return i18n.t("path_ms_format").format(
             value=number,
             unit=i18n.t("report_ms_unit"),
+        )
+
+    def _format_path_component(self, value: object) -> str | None:
+        formatted = self._format_path_ms(value)
+        if formatted is None:
+            return None
+        unit = i18n.t("report_ms_unit")
+        return (
+            formatted[: -len(unit)].rstrip()
+            if formatted.endswith(unit)
+            else formatted
+        )
+
+    def _update_click_to_server_estimate(self) -> None:
+        metrics = self._path_metrics
+        metrics.update(
+            click_to_server_ms=None,
+            click_to_server_dns_ms=None,
+            click_to_server_path_ms=None,
+            click_to_server_status="pending",
+        )
+        if not metrics.get("run_started") or not metrics.get("dns_received"):
+            return
+
+        dns_ms = metrics.get("dns_ms")
+        if (
+            self._format_path_ms(dns_ms) is None
+            or pathmetrics.format_ip(metrics.get("dns_ip")) is None
+        ):
+            metrics["click_to_server_status"] = "unavailable"
+            return
+
+        site_rtt_ms = metrics.get("latest_site_rtt_ms")
+        if site_rtt_ms is None:
+            return
+        path_ms = pathmetrics.one_way_estimate(site_rtt_ms)
+        total_ms = pathmetrics.click_to_server_one_way_ms(
+            dns_ms,
+            site_rtt_ms,
+        )
+        if path_ms is None or total_ms is None:
+            metrics["click_to_server_status"] = "unavailable"
+            return
+
+        dns_value = float(dns_ms)
+        metrics.update(
+            click_to_server_ms=total_ms,
+            click_to_server_dns_ms=dns_value,
+            click_to_server_path_ms=path_ms,
+            click_to_server_status="available",
         )
 
     def _set_path_wan(
@@ -888,9 +899,11 @@ class LatencyApp:
             self._path_metrics.get("icmp_rtt_monotonic"),
         )
 
-    def _refresh_path_panel(self) -> None:
+    def _refresh_path_panel(self, *, recompute: bool = True) -> None:
         if not hasattr(self, "path_frame"):
             return
+        if recompute:
+            self._update_click_to_server_estimate()
         self.path_frame.configure(text=i18n.t("path_panel_title"))
         for name, key in self._path_label_keys.items():
             self.path_labels[name].configure(text=i18n.t(key))
@@ -898,6 +911,7 @@ class LatencyApp:
         pending = i18n.t("path_pending")
         unavailable = i18n.t("path_unavailable")
         click_value = pending
+        click_server_value = pending
         dns_value = pending
         wan_value = pending
         metrics = self._path_metrics
@@ -938,6 +952,33 @@ class LatencyApp:
                         cache_marker=cache_marker,
                     )
 
+            click_server_status = metrics.get("click_to_server_status")
+            if click_server_status == "unavailable":
+                click_server_value = unavailable
+            elif click_server_status == "available":
+                total_ms = self._format_path_ms(
+                    metrics.get("click_to_server_ms")
+                )
+                dns_component = self._format_path_component(
+                    metrics.get("click_to_server_dns_ms")
+                )
+                path_component = self._format_path_component(
+                    metrics.get("click_to_server_path_ms")
+                )
+                if (
+                    total_ms is not None
+                    and dns_component is not None
+                    and path_component is not None
+                ):
+                    click_server_value = i18n.t(
+                        "path_click_server_value"
+                    ).format(
+                        value=total_ms,
+                        dns=dns_component,
+                        path=path_component,
+                        estimate=i18n.t("path_estimate_marker"),
+                    )
+
             wan_ms = (
                 self._format_path_ms(metrics.get("wan_ms"))
                 if metrics.get("wan_available")
@@ -964,6 +1005,7 @@ class LatencyApp:
                 wan_value = unavailable
 
         self._path_click_router_var.set(click_value)
+        self._path_click_server_var.set(click_server_value)
         self._path_dns_var.set(dns_value)
         self._path_wan_var.set(wan_value)
 
@@ -1982,6 +2024,16 @@ class LatencyApp:
             "click_to_router_ms": self._path_metrics.get(
                 "click_to_router_ms"
             ),
+            "click_to_server_ms": self._path_metrics.get(
+                "click_to_server_ms"
+            ),
+            "click_to_server_dns_ms": self._path_metrics.get(
+                "click_to_server_dns_ms"
+            ),
+            "click_to_server_path_ms": self._path_metrics.get(
+                "click_to_server_path_ms"
+            ),
+            "site_rtt_ms": self._path_metrics.get("latest_site_rtt_ms"),
             "dns_ms": dns_ms,
             "dns_ip": self._path_metrics.get("dns_ip"),
             "dns_family": self._path_metrics.get("dns_family"),
@@ -2078,7 +2130,6 @@ class LatencyApp:
         self._run_wan_delta_count = 0
         self._run_router_site_wan_ms = None
         self._reset_path_metrics()
-        self._refresh_run_diagnostics()
         self._refresh_path_panel()
         for key, variable in self._metric_vars.items():
             variable.set(self._initial_metric_value(key))
@@ -2086,6 +2137,10 @@ class LatencyApp:
     def _reset_path_metrics(self) -> None:
         self._path_metrics = {
             "click_to_router_ms": None,
+            "click_to_server_ms": None,
+            "click_to_server_dns_ms": None,
+            "click_to_server_path_ms": None,
+            "click_to_server_status": "pending",
             "dns_ms": None,
             "dns_ip": None,
             "dns_family": None,
@@ -2587,7 +2642,6 @@ class LatencyApp:
                 self._run_router_site_wan_ms = (
                     self._run_wan_delta_sum / self._run_wan_delta_count
                 )
-            self._refresh_run_diagnostics()
             if value is None or isinstance(value, (int, float)):
                 self._update_latency(value)
                 latest = None if value is None else float(value)
@@ -2633,7 +2687,6 @@ class LatencyApp:
             ):
                 self._run_dns_resolve_s = float(elapsed)
                 self._run_dns_ip = ip
-                self._refresh_run_diagnostics()
         elif result_type == "hko_sync":
             offset = result.get("offset")
             tx = result.get("tx")

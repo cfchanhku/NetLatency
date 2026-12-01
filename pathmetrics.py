@@ -45,6 +45,21 @@ def one_way_estimate(rtt_ms: float | None) -> float | None:
     return rtt / 2.0
 
 
+def click_to_server_one_way_ms(
+    dns_ms: float | None,
+    site_rtt_ms: float | None,
+) -> float | None:
+    """Return DNS duration plus estimated one-way site RTT when valid."""
+    dns = _finite_number(dns_ms)
+    if dns is None or dns < 0.0:
+        return None
+    path_ms = one_way_estimate(site_rtt_ms)
+    if path_ms is None:
+        return None
+    total = dns + path_ms
+    return total if math.isfinite(total) else None
+
+
 def format_ms(value: float | None, digits: int = 1) -> str | None:
     """Format a finite millisecond value; return None for unavailable values."""
     number = _finite_number(value)

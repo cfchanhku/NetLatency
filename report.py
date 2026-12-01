@@ -132,6 +132,64 @@ def _format_request_path_latency(value: object) -> str:
     return _format_latency(_finite_number(value))
 
 
+def _format_click_to_server_value(path: dict) -> str:
+    total_ms = _finite_number(path.get("click_to_server_ms"))
+    dns_ms = _finite_number(path.get("click_to_server_dns_ms"))
+    path_ms = _finite_number(path.get("click_to_server_path_ms"))
+    if total_ms is None or dns_ms is None or path_ms is None:
+        return i18n.t("report_not_available")
+
+    def format_component(value: float) -> str:
+        formatted = pathmetrics.format_ms(value, digits=1)
+        if formatted is None:
+            return i18n.t("report_not_available")
+        return i18n.t("path_ms_format").format(
+            value=formatted[:-3],
+            unit=i18n.t("report_ms_unit"),
+        )
+
+    return i18n.t("path_click_server_value").format(
+        value=format_component(total_ms),
+        dns=format_component(dns_ms),
+        path=format_component(path_ms),
+        estimate=i18n.t("path_estimate_marker"),
+    )
+
+
+def _format_request_path_click_server(path: dict) -> str:
+    total_ms = _finite_number(path.get("click_to_server_ms"))
+    site_rtt_ms = _finite_number(path.get("site_rtt_ms"))
+    dns_ms = _finite_number(path.get("click_to_server_dns_ms"))
+    network_ms = _finite_number(path.get("click_to_server_path_ms"))
+    if (
+        total_ms is None
+        or site_rtt_ms is None
+        or dns_ms is None
+        or network_ms is None
+    ):
+        return i18n.t("report_not_available")
+
+    def format_component(value: float) -> str | None:
+        formatted = pathmetrics.format_ms(value, digits=1)
+        if formatted is None:
+            return None
+        return i18n.t("path_ms_format").format(
+            value=formatted[:-3],
+            unit=i18n.t("report_ms_unit"),
+        )
+
+    total = format_component(total_ms)
+    dns = format_component(dns_ms)
+    network = format_component(network_ms)
+    if total is None or dns is None or network is None:
+        return i18n.t("report_not_available")
+    return i18n.t("request_path_click_server_value").format(
+        total=total,
+        dns=dns,
+        network=network,
+    )
+
+
 def _request_path_lines(meta: dict) -> list[str]:
     path = meta.get("request_path")
     if not isinstance(path, dict):
@@ -224,6 +282,13 @@ def _request_path_lines(meta: dict) -> list[str]:
         site=i18n.t("request_path_site_tcp"),
         router=router_method,
     )
+    click_server_note = _field(
+        "request_path_click_server_label",
+        _format_request_path_click_server(path),
+    )
+    click_server_definition = i18n.t(
+        "request_path_click_server_definition"
+    )
 
     timestamp = path.get("timestamp")
     timestamp_source_value = path.get("timestamp_source")
@@ -251,8 +316,14 @@ def _request_path_lines(meta: dict) -> list[str]:
         "",
         f"## {i18n.t('section_request_path')}",
         _field("run_click_router_label", click_value),
+        _field(
+            "run_click_server_label",
+            _format_click_to_server_value(path),
+        ),
         _field("run_dns_resolve_label", dns_value),
         _field("run_router_site_wan_label", wan_value),
+        click_server_note,
+        click_server_definition,
         method_note,
         timestamp_note,
     ]

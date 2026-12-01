@@ -2,11 +2,19 @@
 
 A personal desktop network latency monitor for a public booking website. It measures site TCP latency, reports DNS and router-to-site path diagnostics, and displays Hong Kong Observatory time via NTP. It does not automate bookings or improve booking success rates.
 
-The Request Path panel and timed reports include:
+The visible Request Path panel includes:
 
 - **Click -> Router:** time from Start to the first router-probe reply.
 - **DNS Resolve + IP:** hostname-resolution time, resolved IP, and address family.
 - **Router -> Site (WAN):** site RTT minus router RTT for matched probes.
+- **Click -> Server (1-way):** DNS lookup duration plus half the latest site
+  RTT, shown with its DNS and path components as an estimate.
+
+Read this as the estimated time from Start until the first request packet
+reaches the server, not the time for the server to finish responding.
+The one-way estimate stays pending until DNS and a site RTT are available. DNS
+failure makes it unavailable because the hostname fallback would include DNS
+inside the RTT. Stop retains the last value; Reset clears it.
 
 Read the WAN difference as an estimate, not an exact measurement: router and site probes can use different protocols or router ports, and a non-positive difference is shown as probe noise. DNS times near zero are normal when the operating system answers from cache. These values describe network-path timing; they do not predict booking or queue outcomes.
 
@@ -29,7 +37,9 @@ python app.py
 
 ## Build
 
-Run the matching build script from the project directory, or use its command directly.
+The build scripts read and validate the semantic version from `version.py` at
+build time. The `<version>` placeholder comes from that file and changes with
+every release. Run the matching script on the target operating system:
 
 ### Windows
 
@@ -37,15 +47,19 @@ Run the matching build script from the project directory, or use its command dir
 .\build_win.bat
 ```
 
-The script produces `dist\NetLatency.exe`.
+This produces `dist\NetLatency-<version>.exe` as a single-file windowed app.
 
 ### macOS
 
 ```bash
-pyinstaller --windowed --name NetLatency app.py
+./build_mac.sh
 ```
 
-PyInstaller cannot cross-compile; build separately on each target operating system.
+This produces `dist/NetLatency-<version>.app` and
+`NetLatency-<version>.dmg`. The app bundle is ad-hoc signed and verified.
+Finder's Get Info for the app bundle shows the version from `version.py`.
+`py -m version` prints the current version. PyInstaller cannot cross-compile;
+build separately on each target operating system.
 
 ## Unsigned builds
 

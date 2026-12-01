@@ -1,75 +1,75 @@
-# QA Test Report
+# QA Test Report — 1.24.0
 
-**Version:** 1.21.0
-**Date:** 2026-11-30
+**Version:** 1.24.0
+**Date:** 2026-12-01
 
 ## Automated Results
 
-Compilation check: all 28 top-level and test Python files compiled with
+Compilation check: all top-level and test Python files compiled with
 `py_compile` — **PASS**.
 
-Test command: `python -m pytest tests -q` — **279 passed, 0 failed,
-1 skipped**. The Tcl/Tk GUI case in `test_pulse.py` skipped after Tcl could
-not load `init.tcl` during the full-suite run. The focused panel geometry and
-pulse lifecycle tests passed when run separately with the packaged Tcl/Tk
-resources. Network-related tests use mocks and do not perform live DNS, TCP,
-ICMP, NTP, subprocess, or HTTP requests.
+Test command: `python -m pytest tests -q` — **303 passed**. Network-related
+tests use mocks and do not perform live DNS, TCP, ICMP, NTP, subprocess, or
+HTTP requests.
 
-| Test module | Result |
-|---|---:|
-| `test_advice.py` | 20 passed |
-| `test_app_state.py` | 45 passed |
-| `test_brand_neutral.py` | 3 passed |
-| `test_chart.py` | 43 passed |
-| `test_hko_clock.py` | 5 passed |
-| `test_host_resolve.py` | 16 passed |
-| `test_i18n.py` | 25 passed |
-| `test_lan_diag.py` | 17 passed |
-| `test_lan_panel.py` | 4 passed |
-| `test_monitor.py` | 18 passed |
-| `test_ntp_status.py` | 17 passed |
-| `test_pathmetrics.py` | 31 passed |
-| `test_pulse.py` | 3 passed, 1 skipped |
-| `test_report.py` | 22 passed |
-| `test_rtt_benchmarks.py` | 4 passed |
-| `test_time_format.py` | 3 passed |
-| `test_version.py` | 3 passed |
-| **Total** | **279 passed, 1 skipped** |
+| Current release check | Result |
+|---|---|
+| Python compilation | All top-level and test modules compiled with `py_compile` |
+| Full offline test suite | 303 passed |
+| Request Path report | New one-way value, definition, line order, missing inputs, and WAN clamp/estimate cases pass in both languages |
+| Help/localization | Formula, symmetry assumption, cache behavior, DNS failure, and exclusions covered in English and Traditional Chinese |
+| Version CLI and metadata | `py -m version` prints 1.24.0; architecture/changelog checks pass |
+| Artifact naming checks | Build scripts use version-derived names; docs and scripts contain no legacy fixed artifact names |
+| Windows bundle | `cmd /c build_win.bat` built `dist\NetLatency-1.24.0.exe` and `NetLatency-1.24.0.spec`; the spec is ignored by Git |
+| Windows version resources | `Get-Item` reports FileVersion/ProductVersion `1.24.0.0`, ProductName/FileDescription `Network Latency Monitor`, CompanyName `Tin 7 Development Team`, and versioned OriginalFilename |
+| Windows launch | A launch attempt showed PyInstaller's “Could not create temporary directory!” error; the app subtitle could not be checked |
+| macOS bundle metadata | `bash -n build_mac.sh` passed; Info.plist mutation and codesign verification were not run on Windows |
 
-The version and brand-neutral modules also passed in a focused run (6 tests).
 The version test confirms the release version and its architecture/changelog
-references are consistent.
+references are consistent. The Windows semver check accepted a valid version
+and rejected an invalid one.
 
 ## Manual Checklist
 
-The source GUI was launched with `example.com` at a 480 × 640 px client size
-(496 × 679 px outer window); the language toggle was exercised. The built
-executable was also launched once and opened the same-sized window without
-the temporary-directory error. Its accessibility tree exposed unlabeled
-groups and screenshot capture was unavailable, so no live readings or visual
-clipping judgment could be recorded.
+The source GUI geometry test ran at a 480 × 640 px client size in English and
+Traditional Chinese. The main window remains 480 × 640 px by default and has a
+480 × 640 px minimum. It measured the longest labels and values, including a
+maximum-length IPv6 address and a two-line Click -> Server total. The
+versioned Windows executable was built, but its launch displayed a PyInstaller
+temporary-directory error; its panel appearance could not be verified.
 
 ### Request Path panel
 
 | Check | Result |
 |---|---|
-| English and Traditional Chinese labels and values at 480 × 640 | Automated font-width and geometry assertions passed; visual inspection unavailable |
-| Pending -> DNS/router/WAN values | Automated queue/state transition assertions passed; live values were not readable |
-| Stop retains the last values | Automated state assertion passed; not visually inspected |
-| Reset restores placeholders and clears values | Automated state assertion passed; not visually inspected |
-| Built executable opens with the panel in the 480 × 640 client area | Launch succeeded at the target client size; visual panel content was not inspectable |
+| English and Traditional Chinese labels/values at 480 × 640 | Four rows, separator, bold total, label/value wrapping, two-row Local Network panel, and >=120 px chart verified by Tk geometry tests |
+| Pending -> DNS/site-RTT/router/WAN values | Automated state transitions pass; DNS failure is unavailable without a partial RTT/2 fallback |
+| Stop, Reset, and language toggle | Stop retains; Reset clears; language toggle changes text without changing cached inputs |
+| Report line | Bilingual Click -> Server one-way line and definition appear after WAN and before the method note; missing total/site RTT uses localized unavailable text |
+| Help explanation | Bilingual formula, symmetry assumption, cold/cached DNS behavior, failed-lookup behavior, and excluded phases verified |
+| Widget counts | Before: 4 Local Network labels + 6 Request Path labels = 10 widgets and 7 visible rows. After: 2 Local Network labels + 8 Request Path labels + 1 separator = 11 widgets and 6 visible rows |
+| Measured UI geometry | Both languages: 480 × 640 window, 476 × 122 chart, 2 Local Network children, 9 Request Path children. English longest label 122/126 px; Traditional Chinese 152/156 px. Longest DNS/IPv6 value: 165/169 px English and 199/203 px Chinese. Click -> Server total: 287 px in a 197 px column (34 px high) English; 323 px in a 163 px column (36 px high) Chinese; both wrap without growing the window |
+| Live host run | Not completed: the desktop accessibility view exposed no app controls/text and screenshot capture was unavailable, so no real-host readings or both-language visual clipping check could be recorded |
 
 ### Per-run diagnostics
 
 - **Programmatically verified:** DNS lookup runs off-thread with a bounded
   wait, the resolved IP is queued to the UI, router probes are paired with
   site probes, and their RTT difference is averaged for display and reports.
+- **Programmatically verified:** Click -> Server (1-way) uses
+  `pathmetrics.click_to_server_one_way_ms()` to add the full DNS duration to
+  half the latest site RTT, stays pending until both inputs are available,
+  and becomes unavailable on DNS failure. Stop preserves the cached value;
+  Reset clears it; language toggles reformat without changing the cached
+  calculation. The visible total row shows both components and the estimate
+  marker.
 - **Programmatically verified:** English and Traditional Chinese Request Path
   labels and values fit at 480 × 640 px, with the chart retaining at least
   120 px.
-- **Not manually verified:** live Click -> Router, DNS, WAN, Latest, Average,
-  and Gateway RTT values; the running window's text and screenshot were not
-  available to the inspection tool.
+- **Not manually verified:** `python app.py` with a live host; Click -> Router,
+  DNS, WAN, Click -> Server, Latest, Average, and Gateway RTT sample values;
+  clipping in the running source app; or the versioned executable's UI. The
+  executable displayed “Could not create temporary directory!” on launch.
 
 ### Host active indicator
 
@@ -110,10 +110,10 @@ clipping judgment could be recorded.
   rather than a full-field fill. This is by design, not a defect. The halo
   fallback is implemented unconditionally; the actual macOS rendering was
   not visually inspected during this run.
-- Although the app and built executable launched on Windows, screenshot
-  capture was unavailable and the Tk accessibility tree exposed no widget
-  labels. The panel's rendered appearance and clipping were therefore not
-  visually verified on Windows.
+- The versioned executable displayed a PyInstaller temporary-directory error
+  during launch, so its panel could not be visually verified.
+- The macOS build and ad-hoc signing were not run on this Windows machine.
+  The tracked legacy root DMG and app bundle were not rebuilt.
 - The field intentionally stays yellow when focus moves elsewhere until
   Reset, Stop, timed auto-stop, or window close. It is a lifecycle indicator,
   not a focus indicator.
@@ -130,10 +130,17 @@ clipping judgment could be recorded.
   server.
 - Router TCP ports may be filtered; the 10-second ICMP RTT is an indicative
   fallback, and TCP/ICMP probes can take different router paths. A
-  non-positive WAN delta is shown as probe noise. Any one-way value is only
-  RTT/2 under a symmetric-path assumption; the ICMP timer has an approximately
-  1 ms floor. Near-zero DNS time is consistent with an OS cache hit but cannot
-  prove one. These measurements do not predict booking or queue outcomes.
+  non-positive WAN delta is shown as probe noise. Click -> Server (1-way)
+  includes the full DNS lookup duration and half the site RTT; it requires a
+  resolved address and remains an estimate under a symmetric-path assumption.
+  It ends at the first request packet and excludes TCP handshake completion,
+  TLS, server processing, and body download. DNS is measured once per run,
+  reused for 300 seconds, and refreshed after three consecutive TCP failures.
+  Cold and cached resolver states affect the measured DNS term; near-zero DNS
+  time is consistent with an OS cache hit but cannot prove one. DNS failure
+  switches probes to the hostname and therefore shows Not available rather
+  than a partial estimate. The ICMP timer has an approximately 1 ms floor.
+  These measurements do not predict booking or queue outcomes.
 
 ## Traditional Chinese Benchmark Strings
 
@@ -151,4 +158,4 @@ clipping judgment could be recorded.
 ## Version Consistency
 
 `version.py`, the `Version:` header in `architecture.md`, and the
-`changelog.md` release entry all specify **1.21.0**.
+`changelog.md` release entry all specify **1.24.0**.
