@@ -280,26 +280,29 @@ Invalid hosts and intervals outside 2–10 whole seconds are reported in the sta
 
 ## Packaging Strategy
 
-Build on the target operating system by running `.\build_win.bat` on Windows
-or `./build_mac.sh` on macOS. Each script derives the artifact name from the
-version in `version.py` at build time.
+Build each artifact on its target operating system with Python 3.9 or newer
+and Tkinter available. Windows runs `.\build_win.bat` and produces exactly
+`dist\NetLatency-<version>.exe`, a PyInstaller one-file windowed executable
+embedding the Python runtime, Tkinter/Tcl/Tk resources, and native
+dependencies. Distribute this executable directly; users double-click it
+without installing Python, dependencies, or an installer. The build clears
+`dist` and its PyInstaller work/spec directory, then inspects the executable
+archive for the Python DLL and Tk resources.
+At runtime, the bootloader expands `%LOCALAPPDATA%` and extracts into a
+per-run `_MEI...` directory under `Temp`, avoiding invalid `%TEMP%`/`%TMP%`
+settings. That directory is removed on normal exit.
 
-Windows produces the folder
-`dist\NetLatency-<version>\`, containing
-`NetLatency-<version>.exe` and its runtime files, plus a matching
-`NetLatency-<version>.spec` at the project root (ignored by `*.spec`).
-The Windows build grants the built-in Users group read and execute access to
-the complete bundle. Distribute the complete folder; the onedir build avoids
-one-file bootloader extraction into a temporary directory. macOS
-produces `dist/NetLatency-<version>.app` and `NetLatency-<version>.dmg`. The
-Windows and macOS builds are onedir windowed bundles. The macOS build has
-Tkinter collected,
-ad-hoc code signing and a staged DMG. It removes `build`, `dist`, and
-`dmg_root` before rebuilding, but leaves the tracked legacy root-level DMG
-untouched and refuses to overwrite a tracked versioned DMG. PyInstaller
-cannot cross-compile, so build separately on each OS. Windows may show
-SmartScreen warnings and macOS may require right-clicking the app and choosing
-Open. Public distribution signing and notarization are out of scope.
+On macOS, `./build_mac.sh` produces `dist/NetLatency-<version>.app` and
+`NetLatency-<version>.dmg`; distribute the DMG. It contains the self-contained
+app bundle and is mounted by double-clicking. The app is ad-hoc signed but not
+Developer ID signed or notarized. The DMG staging directory is under ignored
+`build/`, keeping the tracked legacy `dmg_root` unchanged; the app bundle is
+verified with codesign before creating the DMG. PyInstaller cannot
+cross-compile, so each artifact must be built on its target OS. Windows may
+show SmartScreen warnings. Gatekeeper may block the unnotarized macOS download;
+users may need to Control-click/right-click and choose Open or allow the app in
+Privacy & Security. ZIP files are not required for distribution. Public
+Developer ID signing and notarization are not configured.
 
 ## Limitations
 

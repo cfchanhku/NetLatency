@@ -69,38 +69,57 @@ def test_build_scripts_use_dynamic_versioned_names_and_required_modes():
     assert "for /f \"delims=\" %%v in ('%PYTHON% -m version')" in windows
     assert '"%PYTHON%" -m pip install -r requirements.txt' in windows
     assert '"%PYTHON%" -m PyInstaller' in windows
-    assert '"%PYTHON%" write_version_info.py "build\\version_info.txt"' in windows
-    assert '--version-file "build\\version_info.txt"' in windows
+    assert '"%PYTHON%" write_version_info.py "%VERSION_FILE%"' in windows
+    assert '--version-file "%VERSION_FILE%"' in windows
     assert "findstr /r /x" in windows
     assert 'set APP_VERSION| findstr /r /x "APP_VERSION=' in windows
-    assert "--onedir --windowed" in windows
-    assert "--onefile" not in windows
-    assert (
-        'dist\\NetLatency-%APP_VERSION%\\NetLatency-%APP_VERSION%.exe'
-        in windows
-    )
-    assert (
-        'icacls "dist\\NetLatency-%APP_VERSION%" /grant '
-        '"*S-1-5-32-545:(OI)(CI)RX" /T /C'
-    ) in windows
+    assert "--onefile --windowed" in windows
+    assert "--onedir" not in windows
+    assert "--noupx --collect-all tkinter" in windows
+    assert '--workpath "build\\pyinstaller\\work"' in windows
+    assert '--specpath "build\\pyinstaller"' in windows
+    assert 'if exist "build\\pyinstaller" rmdir /s /q "build\\pyinstaller"' in windows
+    assert 'if exist "dist" rmdir /s /q "dist"' in windows
+    assert 'set "RUNTIME_TMPDIR=%%LOCALAPPDATA%%/Temp"' in windows
+    assert '--runtime-tmpdir "%RUNTIME_TMPDIR%"' in windows
+    assert 'pyi-runtime-tmpdir %RUNTIME_TMPDIR%' in windows
+    assert 'set "ARTIFACT=dist\\NetLatency-%APP_VERSION%.exe"' in windows
+    assert "archive_viewer --list --brief" in windows
+    assert "python[0-9][0-9]*\\.dll" in windows
+    assert "VCRUNTIME140.dll" in windows
+    assert "_tkinter.pyd" in windows
+    assert "_tcl_data\\init.tcl" in windows
+    assert "_tk_data\\tk.tcl" in windows
+    assert "Compress-Archive" not in windows
+    assert "portable.zip" not in windows
     assert 'NetLatency-%APP_VERSION%' in windows
-    assert 'NetLatency-%APP_VERSION%.spec' in windows
     assert "*.spec" in gitignore
     assert "build/" in gitignore
     assert 'PYTHON="${PYTHON:-python3}"' in macos
     assert 'VERSION="$("$PYTHON" -m version)"' in macos
     assert "--onedir --windowed --collect-all tkinter" in macos
+    assert '"$PYTHON" -m PyInstaller' in macos
+    assert '"$PYTHON" -m pip install -r requirements.txt' in macos
     assert 'APP="dist/NetLatency-$VERSION.app"' in macos
     assert 'DMG="NetLatency-$VERSION.dmg"' in macos
     assert 'VOLUME="NetLatency $VERSION"' in macos
-    assert 'rm -rf build dist dmg_root' in macos
-    assert "codesign --verify" in macos
+    assert 'rm -rf build dist' in macos
+    assert 'STAGING="build/dmg_root"' in macos
+    assert "codesign --verify --deep --strict" in macos
+    assert "codesign --force --deep --sign -" in macos
+    assert "Python.framework" in macos
+    assert "'_tkinter*.so'" in macos
+    assert "'libtcl*.dylib'" in macos
+    assert "'init.tcl'" in macos
+    assert "'tk.tcl'" in macos
     assert 'Set :CFBundleShortVersionString $VERSION' in macos
     assert 'Set :CFBundleVersion $VERSION' in macos
-    assert macos.index("pyinstaller ") < macos.index("PlistBuddy")
+    assert macos.index('"$PYTHON" -m PyInstaller') < macos.index("PlistBuddy")
     assert macos.index("PlistBuddy") < macos.index("codesign --force")
     assert 'hdiutil create' in macos
-    assert 'cp -R "$APP" dmg_root/' in macos
+    assert 'hdiutil attach -nobrowse -readonly -mountpoint "$MOUNT_POINT" "$DMG"' in macos
+    assert 'hdiutil detach "$MOUNT_POINT"' in macos
+    assert 'cp -R "$APP" "$STAGING/"' in macos
 
 
 def test_build_scripts_and_docs_do_not_use_legacy_fixed_artifact_names():

@@ -32,29 +32,67 @@ if errorlevel 1 exit /b 1
 
 if not exist "build" mkdir "build"
 if errorlevel 1 exit /b 1
-"%PYTHON%" write_version_info.py "build\version_info.txt"
+if exist "build\pyinstaller" rmdir /s /q "build\pyinstaller"
+if errorlevel 1 exit /b 1
+if exist "dist" rmdir /s /q "dist"
+if errorlevel 1 exit /b 1
+mkdir "build\pyinstaller"
+if errorlevel 1 exit /b 1
+mkdir "dist"
+if errorlevel 1 exit /b 1
+set "VERSION_FILE=%CD%\build\version_info.txt"
+set "RUNTIME_TMPDIR=%%LOCALAPPDATA%%/Temp"
+"%PYTHON%" write_version_info.py "%VERSION_FILE%"
 if errorlevel 1 exit /b 1
 
-"%PYTHON%" -m PyInstaller --noconfirm --clean --onedir --windowed --version-file "build\version_info.txt" --name "NetLatency-%APP_VERSION%" app.py
+"%PYTHON%" -m PyInstaller --noconfirm --clean --onefile --windowed --noupx --collect-all tkinter --runtime-tmpdir "%RUNTIME_TMPDIR%" --version-file "%VERSION_FILE%" --workpath "build\pyinstaller\work" --specpath "build\pyinstaller" --distpath "dist" --name "NetLatency-%APP_VERSION%" app.py
 if errorlevel 1 exit /b 1
 
-if not exist "NetLatency-%APP_VERSION%.spec" (
-    echo Expected spec file NetLatency-%APP_VERSION%.spec was not generated. 1>&2
-    exit /b 1
-)
-if not exist "dist\NetLatency-%APP_VERSION%\NetLatency-%APP_VERSION%.exe" (
-    echo Expected executable dist\NetLatency-%APP_VERSION%\NetLatency-%APP_VERSION%.exe was not generated. 1>&2
+set "ARTIFACT=dist\NetLatency-%APP_VERSION%.exe"
+if not exist "%ARTIFACT%" (
+    echo Expected executable %ARTIFACT% was not generated. 1>&2
     exit /b 1
 )
 
-icacls "dist\NetLatency-%APP_VERSION%" /grant "*S-1-5-32-545:(OI)(CI)RX" /T /C >nul
+set "ARCHIVE_CONTENTS=build\pyinstaller\archive_contents.txt"
+"%PYTHON%" -m PyInstaller.utils.cliutils.archive_viewer --list --brief "%ARTIFACT%" > "%ARCHIVE_CONTENTS%"
 if errorlevel 1 (
-    echo Could not grant standard users read and execute access to the app folder. 1>&2
+    echo Could not inspect the one-file executable contents. 1>&2
+    exit /b 1
+)
+findstr /i /r "python[0-9][0-9]*\.dll" "%ARCHIVE_CONTENTS%" >nul
+if errorlevel 1 (
+    echo Python runtime DLL was not embedded in the executable. 1>&2
+    exit /b 1
+)
+findstr /i /c:"VCRUNTIME140.dll" "%ARCHIVE_CONTENTS%" >nul
+if errorlevel 1 (
+    echo Microsoft Visual C++ runtime DLL was not embedded in the executable. 1>&2
+    exit /b 1
+)
+findstr /i /c:"_tkinter.pyd" "%ARCHIVE_CONTENTS%" >nul
+if errorlevel 1 (
+    echo Tkinter native extension was not embedded in the executable. 1>&2
+    exit /b 1
+)
+findstr /i /c:"_tcl_data\init.tcl" "%ARCHIVE_CONTENTS%" >nul
+if errorlevel 1 (
+    echo Tcl runtime resources were not embedded in the executable. 1>&2
+    exit /b 1
+)
+findstr /i /c:"_tk_data\tk.tcl" "%ARCHIVE_CONTENTS%" >nul
+if errorlevel 1 (
+    echo Tk runtime resources were not embedded in the executable. 1>&2
+    exit /b 1
+)
+findstr /i /c:"pyi-runtime-tmpdir %RUNTIME_TMPDIR%" "%ARCHIVE_CONTENTS%" >nul
+if errorlevel 1 (
+    echo User-local runtime extraction path was not embedded correctly. 1>&2
+    echo Expected: %RUNTIME_TMPDIR% 1>&2
     exit /b 1
 )
 
-echo Build complete: dist\NetLatency-%APP_VERSION%\
-echo Standard users have read and execute access to the bundle.
-echo Distribute the complete versioned folder, not only the executable.
+echo Build complete: %ARTIFACT%
+echo Double-click this executable to run NetLatency.
 endlocal
 exit /b 0

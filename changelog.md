@@ -8,12 +8,11 @@ Version: 1.25.1
 
 ### Fixed
 
-- Fixed Windows startup failures when the one-file PyInstaller bootloader could not create its temporary extraction directory by switching the distribution to an onedir bundle.
-- Granted the built-in Windows Users group read and execute access to the versioned app bundle so standard accounts can launch it.
+- Fixed Windows one-file startup failures caused by invalid or unwritable system temp paths by directing PyInstaller extraction to the current user's LocalAppData directory and checking the embedded runtime files.
 
 ### Changed
 
-- Windows builds now produce `dist\NetLatency-<version>\` and must be distributed with the complete versioned folder, not as a standalone executable.
+- Windows builds now produce a directly runnable `dist\NetLatency-<version>.exe`; no Python installation, runtime folder, or ZIP extraction is required.
 
 ## [1.25.0] - 2026-12-01
 

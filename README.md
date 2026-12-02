@@ -43,8 +43,9 @@ fixed row and stays visible while the body scrolls.
 ## Build
 
 The build scripts read and validate the semantic version from `version.py` at
-build time. The `<version>` placeholder comes from that file and changes with
-every release. Run the matching script on the target operating system:
+build time. PyInstaller does not cross-compile; build each artifact on its
+target operating system using Python 3.9 or newer with Tkinter available.
+Neither build requires Python on users' machines.
 
 ### Windows
 
@@ -52,11 +53,14 @@ every release. Run the matching script on the target operating system:
 .\build_win.bat
 ```
 
-This produces a windowed app in
-`dist\NetLatency-<version>\NetLatency-<version>.exe`. Distribute the complete
-`dist\NetLatency-<version>\` folder (or an archive containing that folder),
-not only the executable. The folder-style build avoids PyInstaller one-file
-startup extraction to a temporary directory.
+This builds one directly runnable file:
+`dist\NetLatency-<version>.exe`. Distribute that `.exe`; users double-click it
+to run the app. It embeds the Python runtime, Python DLL, Tkinter/Tcl/Tk
+resources, native libraries, and application dependencies. Users do not need
+Python, dependencies, or an installer. A ZIP is optional for transporting the
+EXE, not required to run it. At startup, the one-file bootloader extracts to a
+per-run `_MEI...` folder under `%LOCALAPPDATA%\Temp`, rather than using
+`%TEMP%` or `%TMP%`.
 
 ### macOS
 
@@ -64,17 +68,25 @@ startup extraction to a temporary directory.
 ./build_mac.sh
 ```
 
-This produces `dist/NetLatency-<version>.app` and
-`NetLatency-<version>.dmg`. The app bundle is ad-hoc signed and verified.
-Finder's Get Info for the app bundle shows the version from `version.py`.
-`py -m version` prints the current version. PyInstaller cannot cross-compile;
-build separately on each target operating system.
+This builds `dist/NetLatency-<version>.app` and
+`NetLatency-<version>.dmg`. Distribute the `.dmg`; users double-click it to
+mount the image, then open or drag the `.app`. The app bundle contains its
+Python runtime, Tkinter/Tcl/Tk resources, native libraries, and application
+dependencies. Users do not need Python, dependencies, an installer, or a ZIP
+archive. PyInstaller does not cross-compile; build each artifact on its target
+operating system.
 
 ## Unsigned builds
 
-- Windows may display a Microsoft Defender SmartScreen warning for the unsigned executable.
-- On macOS, Control-click or right-click the app and choose **Open** to launch the unsigned build.
-- Public distribution would require code signing and notarization; these are out of scope for this personal release.
+- Windows may show Microsoft Defender SmartScreen for the unsigned executable.
+- macOS bundles are ad-hoc signed but not Developer ID signed or notarized.
+  Gatekeeper may warn or block a downloaded app; Control-click/right-click it
+  and choose **Open**, or allow it under **Privacy & Security** after the
+  first-launch block.
+- Public distribution should use Developer ID signing and notarization; they
+  are not configured by these build scripts.
+
+See [BUILD_WINDOWS.md](BUILD_WINDOWS.md) for Windows build details.
 
 ## Limitations
 

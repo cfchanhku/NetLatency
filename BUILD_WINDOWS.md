@@ -1,87 +1,76 @@
-# Building the versioned Windows executable
+# Building the Windows single-file executable
 
-Build on Windows with Python 3.9 or newer and Tkinter. `build_win.bat` selects
-`py` when available and falls back to `python`, then uses that same command to
-read the semantic version from `version.py`, install requirements, and build a
-versioned, folder-style windowed app. It rejects an empty or invalid version.
+Build on Windows with Python 3.9 or newer and Tkinter available. PyInstaller
+does not cross-compile, so `build_win.bat` must be run on Windows. The script
+selects `py` when available and otherwise `python`, validates the version in
+`version.py`, installs `requirements.txt`, and builds with that interpreter.
 
-## Version
+## Build and distribute
 
-From the project directory, print the current version with whichever Python
-command is available:
+From the project directory, run:
+
+```powershell
+.\build_win.bat
+```
+
+The build produces exactly one runnable artifact:
+
+```text
+dist\NetLatency-<version>.exe
+```
+
+Distribute the `.exe` directly. Users double-click it to run the app; Python,
+dependencies, an installer, and a ZIP archive are not required. PyInstaller's
+one-file executable embeds the bootloader, Python DLL/runtime, Tkinter native
+extension and Tcl/Tk resources, native libraries, and application resources.
+
+Each build removes the old `dist` output and isolated PyInstaller work/spec
+directories. Before succeeding, the script inspects the executable archive
+and checks for the Python DLL, Visual C++ runtime DLL, Tkinter extension,
+Tcl/Tk resources, and the per-user runtime extraction path.
+
+To print the current version:
 
 ```powershell
 py -m version
 ```
 
-If the `py` launcher is unavailable, use `python -m version`.
-The version is never specified separately in the build command. Both the
-executable and generated PyInstaller spec use the value read from the module.
+If `py` is unavailable, use `python -m version`.
 
-## Build
+The executable is unsigned and Windows may display Microsoft Defender
+SmartScreen. Users should only choose the Windows-provided run option if they
+trust the source. Public release signing is not configured.
 
-```powershell
-.\build_win.bat
-```
+## Runtime extraction and cleanup
 
-The app executable is
-`dist\NetLatency-<version>\NetLatency-<version>.exe`; distribute the entire
-`dist\NetLatency-<version>\` folder so its bundled runtime files stay beside
-the executable. The build grants the built-in Windows Users group read and
-execute access to the complete bundle so standard accounts can run it. The
-matching `NetLatency-<version>.spec` is ignored by Git through the `*.spec`
-rule. The generated version resource file is stored under ignored `build/`.
-The script uses the selected interpreter for the version query, metadata
-generator, pip, and PyInstaller commands:
+PyInstaller one-file startup extracts its embedded files to
+`%LOCALAPPDATA%\Temp\_MEI<random>`. The executable embeds
+`%LOCALAPPDATA%` as an environment variable, so each user gets a separate
+directory; it does not rely on the current working directory, source tree, or
+build virtual environment. This runtime path intentionally overrides
+`%TEMP%` and `%TMP%`, so invalid temp variables do not prevent extraction.
+The user must have a writable `%LOCALAPPDATA%\Temp` directory; no administrator
+rights are needed. PyInstaller restricts each `_MEI...` directory to the
+current user and removes it when the app exits normally. A crash or forced
+termination can leave an `_MEI...` directory behind. After closing all
+NetLatency processes, users can remove stale `_MEI...` directories from the
+path above.
 
-```batch
-for /f "delims=" %%v in ('%PYTHON% -m version') do set "APP_VERSION=%%v"
-"%PYTHON%" write_version_info.py "build\version_info.txt"
-"%PYTHON%" -m PyInstaller --noconfirm --clean --onedir --windowed --version-file "build\version_info.txt" --name "NetLatency-%APP_VERSION%" app.py
-```
+If startup still reports a temporary-directory error, check that
+`%LOCALAPPDATA%\Temp` exists, has free space, and allows the current user to
+create and execute files. Antivirus, Controlled Folder Access, or organization
+policy may block extraction; allow the downloaded executable and the per-user
+runtime directory only if the release is trusted. Do not work around this by
+extracting to a shared, globally writable folder.
 
-`--onedir` keeps PyInstaller's runtime files in the versioned app folder
-instead of extracting them to a temporary directory at startup; this avoids
-the reported temp-directory creation failure. `--windowed` suppresses a
-console window. `--clean` clears PyInstaller's analysis cache and
-`--noconfirm` permits rebuilding without prompts. The build leaves unrelated
-existing files in `dist` untouched.
-
-## Versioned output
-
-The version comes from `version.py` and changes every release. Distribute only
-the complete versioned app folder; do not rename it or distribute just the
-executable.
-
-## Clean and rebuild
-
-Remove the old versioned bundle and spec file, then rebuild:
-
-```powershell
-$python = if (Get-Command py -ErrorAction SilentlyContinue) { "py" } else { "python" }
-$version = & $python -m version
-$bundle = ".\dist\NetLatency-$version"
-if (Test-Path $bundle) { Remove-Item $bundle -Recurse -Force }
-Remove-Item ".\dist\NetLatency-$version.exe" -Force -ErrorAction SilentlyContinue
-Remove-Item ".\NetLatency-$version.spec" -Force -ErrorAction SilentlyContinue
-.\build_win.bat
-```
-
-## Verify and launch
-
-```powershell
-$python = if (Get-Command py -ErrorAction SilentlyContinue) { "py" } else { "python" }
-$version = & $python -m version
-$bundle = ".\dist\NetLatency-$version"
-$artifact = Join-Path $bundle "NetLatency-$version.exe"
-Get-Item $artifact | Select-Object Name, Length, LastWriteTime
-Get-FileHash $artifact -Algorithm SHA256
-Get-ChildItem $bundle
-```
+For macOS, run `./build_mac.sh` on macOS and distribute
+`NetLatency-<version>.dmg`; see the build overview in
+[README.md](README.md). PyInstaller does not cross-compile between platforms.
 
 ## Smoke test and distribution
 
-Launch the versioned executable and confirm the window opens with its version
+Launch the generated executable from a clean location outside the source tree
+and confirm the window opens with its version
 in the subtitle, stays within the usable screen, and shows all content without
 scrolling when it fits. Check that the fixed status bar is readable, all
 panels and the Help footer are reachable, and the chart remains at least
@@ -98,9 +87,8 @@ display scale. At the minimum width, inspect the mode controls and metric
 values for horizontal clipping as well.
 
 The host starts empty; enter a host or the supported `1` shortcut and press
-**Start**. Distribute the complete `dist\NetLatency-<version>\` folder, not
-only its executable or stale bundles left from earlier builds. Zip the folder
-intact if a single file is needed for transfer.
+**Start**. For a stronger portability check, launch the executable on a clean
+Windows machine without Python installed; do not copy any adjacent build files.
 
 TCP 443 to the selected host, UDP 123 for the HKO clock, and ICMP/router
 diagnostics depend on local network policy. Tests should use mocks and remain
@@ -117,8 +105,11 @@ description.
 
 ## Troubleshooting
 
-If the expected versioned executable is missing, verify that `py -m version`
-or `python -m version` prints the intended release version. Remove the
-version-matched bundle and spec file, then rerun the build script. If the
-application was copied without its companion files, copy the complete
-versioned folder.
+If the expected executable is missing, verify that `py -m version` or
+`python -m version` prints the intended release version, then rerun the build
+script. If startup reports that the Python DLL cannot load, confirm the build
+completed the embedded-runtime checks and that `%LOCALAPPDATA%\Temp` exists,
+is writable and executable, and has free space. The build is configured to
+avoid `%TEMP%`/`%TMP%`; check antivirus or
+organization policy if the app still cannot extract. Rebuild on Windows with
+the script; do not copy a Python DLL beside the executable.
