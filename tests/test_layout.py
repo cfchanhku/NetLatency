@@ -22,6 +22,62 @@ def test_main_window_layout_scales_and_scrolls():
         window._metric_vars["average"].set("42.5 ms")
         window._running.set()
         window._start_animations()
+        window._probe_path_history = [
+            {
+                "index": index + 1,
+                "value_ms": float(index),
+                "dns_ms": 0.0,
+                "status": "unavailable" if index == 2 else "ok",
+                "monotonic": float(index),
+                "failed": index == 2,
+            }
+            for index in range(8)
+        ]
+        window._probe_path_values = [
+            float(index) for index in range(8) if index != 2
+        ]
+        window._probe_path_count = 8
+        window._path_average_1way_ms = 26.0 / 7
+        window._refresh_path_panel(recompute=False)
+
+        for language in ("en", "zh_HK"):
+            i18n.set_language(language)
+            window.retranslate_ui()
+            root.geometry("480x640")
+            root.update()
+            probe_text = window.path_probe_text.get("1.0", "end-1c")
+            assert window.root.winfo_width() == 480
+            assert window.root.winfo_height() == 640
+            assert window.path_probe_title.winfo_ismapped()
+            assert window.path_probe_average.winfo_ismapped()
+            assert window.path_probe_scrollbar.winfo_ismapped()
+            assert window.path_probe_text.yview()[0] > 0
+            assert window.path_probe_text.winfo_height() >= (
+                window.path_probe_text.winfo_reqheight() - 1
+            )
+            for widget in (
+                window.path_probe_title,
+                window.path_probe_average,
+                window.verdict_label,
+                window.status_label,
+            ):
+                assert widget.winfo_height() >= (
+                    widget.winfo_reqheight() - 1
+                )
+            assert window.chart_canvas.winfo_height() >= 120
+            assert "▶" in probe_text
+            assert i18n.t("path_probe_failed_marker") in probe_text
+            assert "8" in window._path_probe_title_var.get()
+            list_font = app_module.tkfont.Font(
+                root=root,
+                font=window.path_probe_text.cget("font"),
+            )
+            assert list_font.measure("▶") > 0
+            longest_line = max(probe_text.splitlines(), key=list_font.measure)
+            assert list_font.measure(longest_line) <= 430
+            assert list_font.measure(longest_line) <= (
+                window.path_probe_text.winfo_width()
+            )
 
         for scaling in (1.33, 1.67, 2.0):
             root.tk.call("tk", "scaling", scaling)

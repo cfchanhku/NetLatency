@@ -39,6 +39,7 @@ PIP_DEFAULT_COLOR = "#999999"
 PIP_ACTIVE_COLOR = "#00a000"
 HOST_ACTIVE_COLOR = "#FFF3B0"
 HOST_IDLE_COLOR = "#FFFFFF"
+MAX_PROBE_HISTORY = 500
 
 
 def format_gateway_line(
@@ -227,14 +228,8 @@ class LatencyApp:
         )
         self._gateway_line_var = tk.StringVar(value="")
         self._gateway_rtt_line_var = tk.StringVar(value="")
-        self._path_click_router_var = tk.StringVar(
-            value=i18n.t("path_pending")
-        )
-        self._path_click_server_var = tk.StringVar(
-            value=i18n.t("path_pending")
-        )
-        self._path_dns_var = tk.StringVar(value=i18n.t("path_pending"))
-        self._path_wan_var = tk.StringVar(value=i18n.t("path_pending"))
+        self._path_probe_title_var = tk.StringVar(value="")
+        self._path_probe_average_var = tk.StringVar(value="")
         self._verdict_var = tk.StringVar(value=i18n.t("verdict_pending"))
         self._hko_offset: float | None = None
         self._ntp_consecutive_failures = 0
@@ -506,55 +501,61 @@ class LatencyApp:
             padding=(4, 0),
         )
         self.path_frame.pack(fill="x", pady=(0, 0))
-        self.path_frame.columnconfigure(1, weight=1)
-        path_rows = (
-            ("click_router", "path_click_router", self._path_click_router_var),
-            ("dns", "path_dns", self._path_dns_var),
-            ("wan", "path_wan", self._path_wan_var),
-            ("click_server", "path_click_server", self._path_click_server_var),
+        self.path_frame.columnconfigure(0, weight=1)
+        self.path_probe_title = ttk.Label(
+            self.path_frame,
+            textvariable=self._path_probe_title_var,
+            anchor="w",
+            font=self._ui_font(9, "bold"),
+            wraplength=430,
         )
-        self._path_label_keys = {
-            name: label_key
-            for name, label_key, _value_var in path_rows
-        }
-        self.path_labels: dict[str, ttk.Label] = {}
-        self.path_value_labels: dict[str, ttk.Label] = {}
-        for row, (name, _label_key, value_var) in enumerate(path_rows):
-            grid_row = row
-            if name == "click_server":
-                self.path_separator = ttk.Separator(
-                    self.path_frame,
-                    orient="horizontal",
-                )
-                self.path_separator.grid(
-                    row=row,
-                    column=0,
-                    columnspan=2,
-                    sticky="ew",
-                    pady=(2, 2),
-                )
-                grid_row += 1
-            label = ttk.Label(
-                self.path_frame,
-                text="",
-                anchor="w",
-                font=self._ui_font(9),
-            )
-            label.grid(row=grid_row, column=0, sticky="w", padx=(0, 6))
-            value_label = ttk.Label(
-                self.path_frame,
-                textvariable=value_var,
-                anchor="w",
-                style=(
-                    "PathTotal.TLabel"
-                    if name == "click_server"
-                    else "TLabel"
-                ),
-                wraplength=220,
-            )
-            value_label.grid(row=grid_row, column=1, sticky="ew")
-            self.path_labels[name] = label
-            self.path_value_labels[name] = value_label
+        self.path_probe_title.grid(row=0, column=0, sticky="ew", pady=(2, 0))
+        path_probe_frame = ttk.Frame(self.path_frame)
+        path_probe_frame.grid(
+            row=1,
+            column=0,
+            sticky="ew",
+        )
+        path_probe_frame.columnconfigure(0, weight=1)
+        self.path_probe_text = tk.Text(
+            path_probe_frame,
+            height=5,
+            width=1,
+            wrap="none",
+            font=self._ui_font(9),
+            background="#f0f0f0",
+            foreground="#202020",
+            relief="flat",
+            borderwidth=0,
+            highlightthickness=0,
+            padx=0,
+            pady=0,
+            takefocus=True,
+            state="disabled",
+        )
+        self.path_probe_text.grid(row=0, column=0, sticky="ew")
+        self.path_probe_scrollbar = ttk.Scrollbar(
+            path_probe_frame,
+            orient="vertical",
+            command=self.path_probe_text.yview,
+        )
+        self.path_probe_scrollbar.grid(row=0, column=1, sticky="ns")
+        self.path_probe_text.configure(
+            yscrollcommand=self.path_probe_scrollbar.set
+        )
+        self.path_probe_average = ttk.Label(
+            self.path_frame,
+            textvariable=self._path_probe_average_var,
+            anchor="w",
+            style="PathTotal.TLabel",
+            wraplength=420,
+        )
+        self.path_probe_average.grid(
+            row=2,
+            column=0,
+            sticky="ew",
+            pady=(0, 2),
+        )
         self.verdict_label = ttk.Label(
             content,
             textvariable=self._verdict_var,
@@ -620,7 +621,10 @@ class LatencyApp:
         else:
             units = -int(event.delta / 120)
         if units:
-            self._body_canvas.yview_scroll(units, "units")
+            if event.widget is self.path_probe_text:
+                self.path_probe_text.yview_scroll(units, "units")
+            else:
+                self._body_canvas.yview_scroll(units, "units")
         return "break"
 
     def _on_body_canvas_configure(self, event: tk.Event) -> None:
@@ -663,10 +667,13 @@ class LatencyApp:
                 widget.configure(wraplength=wraplength)
         path_width = self.path_frame.winfo_width()
         if path_width >= 100:
-            path_label_wrap = max(1, (path_width - 12) // 2)
-            for label in self.path_labels.values():
-                if int(label.cget("wraplength") or 0) != path_label_wrap:
-                    label.configure(wraplength=path_label_wrap)
+            path_wrap = max(1, path_width - 12)
+            for label in (
+                self.path_probe_title,
+                self.path_probe_average,
+            ):
+                if int(label.cget("wraplength") or 0) != path_wrap:
+                    label.configure(wraplength=path_wrap)
 
     def _sync_body_layout(self) -> None:
         self._layout_job = None
@@ -677,16 +684,6 @@ class LatencyApp:
         viewport_height = max(1, canvas.winfo_height())
         self._update_wraplengths(viewport_width)
         self._body_frame.update_idletasks()
-        for widget in (
-            *self.path_labels.values(),
-            *self.path_value_labels.values(),
-        ):
-            actual_width = widget.winfo_width()
-            if (
-                actual_width > 1
-                and int(widget.cget("wraplength") or 0) != actual_width
-            ):
-                widget.configure(wraplength=actual_width)
         self._body_frame.update_idletasks()
         requested_height = self._body_frame.winfo_reqheight()
         needs_scrollbar = requested_height > viewport_height + 1
@@ -821,17 +818,15 @@ class LatencyApp:
             foreground="#666666",
         )
         self.verdict_label.configure(font=self._ui_font(9))
-        for label in self.path_labels.values():
-            label.configure(font=self._ui_font(9))
-        for name, label in self.path_value_labels.items():
-            if name != "click_server":
-                label.configure(font=self._ui_font(9))
         self.metric_value_labels["average"].configure(
             font=self._ui_font(10, "bold")
         )
         self.gateway_rtt_line_label.configure(
             font=self._ui_font(9, "bold")
         )
+        if hasattr(self, "path_probe_title"):
+            self.path_probe_title.configure(font=self._ui_font(9, "bold"))
+            self.path_probe_text.configure(font=self._ui_font(9))
 
     def _apply_flash_style(self) -> None:
         style = "PulseOn.TLabel" if self._flash_on else "PulseOff.TLabel"
@@ -915,7 +910,7 @@ class LatencyApp:
             button.configure(text=i18n.t(self._mode_label_keys[mode]))
         self.lan_frame.configure(text=i18n.t("lan_panel_title"))
         self._refresh_local_network_panel()
-        self._refresh_path_panel(recompute=False)
+        self._refresh_path_panel(recompute=False, rebuild_history=True)
         self._render_assessment()
         self.reset_button.configure(text=i18n.t("reset_button"))
         self.help_button.configure(text=i18n.t("help"))
@@ -1128,115 +1123,96 @@ class LatencyApp:
             self._path_metrics.get("icmp_rtt_monotonic"),
         )
 
-    def _refresh_path_panel(self, *, recompute: bool = True) -> None:
+    def _refresh_path_panel(
+        self,
+        *,
+        recompute: bool = True,
+        rebuild_history: bool = False,
+    ) -> None:
         if not hasattr(self, "path_frame"):
             return
         if recompute:
             self._update_click_to_server_estimate()
         self.path_frame.configure(text=i18n.t("path_panel_title"))
-        for name, key in self._path_label_keys.items():
-            self.path_labels[name].configure(text=i18n.t(key))
+        self._refresh_probe_path_summary()
+        if rebuild_history:
+            self._rebuild_probe_path_text()
 
-        pending = i18n.t("path_pending")
-        unavailable = i18n.t("path_unavailable")
-        click_value = pending
-        click_server_value = pending
-        dns_value = pending
-        wan_value = pending
-        metrics = self._path_metrics
-
-        if metrics.get("run_started"):
-            click_ms = self._format_path_ms(
-                metrics.get("click_to_router_ms")
+    def _refresh_probe_path_summary(self) -> None:
+        self._path_probe_title_var.set(
+            i18n.t("path_probe_title").format(count=self._probe_path_count)
+        )
+        formatted_average = pathmetrics.format_ms(
+            self._path_average_1way_ms,
+            digits=1,
+        )
+        average = (
+            i18n.t("path_probe_ms_value").format(
+                value=formatted_average[:-3]
             )
-            if click_ms is not None:
-                click_value = i18n.t("path_click_router_value").format(
-                    value=click_ms
-                )
-            elif (
-                metrics.get("router_probe_received")
-                or (
-                    metrics.get("gateway_discovered")
-                    and not metrics.get("gateway_available")
-                )
-            ):
-                click_value = unavailable
+            if formatted_average is not None
+            else i18n.t("path_pending")
+        )
+        self._path_probe_average_var.set(
+            i18n.t("path_probe_average").format(value=average)
+        )
 
-            if metrics.get("dns_received"):
-                dns_ms = self._format_path_ms(metrics.get("dns_ms"))
-                dns_ip = pathmetrics.format_ip(metrics.get("dns_ip"))
-                if dns_ms is None or dns_ip is None:
-                    dns_value = unavailable
-                else:
-                    cache_marker = (
-                        i18n.t("path_cached_marker")
-                        if pathmetrics.is_likely_dns_cache_hit(
-                            metrics.get("dns_ms")
-                        )
-                        else ""
-                    )
-                    dns_value = i18n.t("path_dns_value").format(
-                        duration=dns_ms,
-                        ip=dns_ip,
-                        cache_marker=cache_marker,
-                    )
-
-            click_server_status = metrics.get("click_to_server_status")
-            if click_server_status == "unavailable":
-                click_server_value = unavailable
-            elif click_server_status == "available":
-                total_ms = self._format_path_ms(
-                    metrics.get("click_to_server_ms")
-                )
-                dns_component = self._format_path_component(
-                    metrics.get("click_to_server_dns_ms")
-                )
-                path_component = self._format_path_component(
-                    metrics.get("click_to_server_path_ms")
-                )
-                if (
-                    total_ms is not None
-                    and dns_component is not None
-                    and path_component is not None
-                ):
-                    click_server_value = i18n.t(
-                        "path_click_server_value"
-                    ).format(
-                        value=total_ms,
-                        dns=dns_component,
-                        path=path_component,
-                        estimate=i18n.t("path_estimate_marker"),
-                    )
-
-            wan_ms = (
-                self._format_path_ms(metrics.get("wan_ms"))
-                if metrics.get("wan_available")
-                else None
+    def _format_probe_path_entry(self, probe: dict[str, object]) -> str:
+        if probe.get("failed"):
+            value = i18n.t("path_probe_failed_marker")
+        elif probe.get("status") != "ok":
+            value = i18n.t("path_unavailable")
+        else:
+            formatted = pathmetrics.format_ms(
+                probe.get("value_ms"),
+                digits=1,
             )
-            if wan_ms is not None:
-                estimate = (
-                    i18n.t("path_estimate_marker")
-                    if metrics.get("wan_estimated")
-                    else ""
+            value = (
+                i18n.t("path_probe_ms_value").format(
+                    value=formatted[:-3]
                 )
-                wan_value = i18n.t("path_wan_value").format(
-                    value=wan_ms,
-                    estimate=estimate,
-                )
-            elif (
-                metrics.get("router_probe_received")
-                or metrics.get("icmp_rtt_received")
-                or (
-                    metrics.get("gateway_discovered")
-                    and not metrics.get("gateway_available")
-                )
-            ):
-                wan_value = unavailable
+                if formatted is not None
+                else i18n.t("path_unavailable")
+            )
+        return i18n.t("path_probe_line").format(
+            number=probe["index"],
+            value=value,
+        )
 
-        self._path_click_router_var.set(click_value)
-        self._path_click_server_var.set(click_server_value)
-        self._path_dns_var.set(dns_value)
-        self._path_wan_var.set(wan_value)
+    def _rebuild_probe_path_text(self) -> None:
+        if not hasattr(self, "path_probe_title"):
+            return
+        lines = [
+            self._format_probe_path_entry(probe)
+            for probe in self._probe_path_history
+        ]
+        if not lines:
+            lines.append(i18n.t("path_probe_empty"))
+        self.path_probe_text.configure(state="normal")
+        self.path_probe_text.delete("1.0", "end")
+        self.path_probe_text.insert("end", "\n".join(lines))
+        self.path_probe_text.configure(state="disabled")
+        self.path_probe_text.see("end")
+
+    def _append_probe_path_text(
+        self,
+        probe: dict[str, object],
+        *,
+        replace_placeholder: bool,
+    ) -> None:
+        if not hasattr(self, "path_probe_text"):
+            return
+        self.path_probe_text.configure(state="normal")
+        if replace_placeholder:
+            self.path_probe_text.delete("1.0", "end")
+        else:
+            self.path_probe_text.insert("end-1c", "\n")
+        self.path_probe_text.insert(
+            "end-1c",
+            self._format_probe_path_entry(probe),
+        )
+        self.path_probe_text.configure(state="disabled")
+        self.path_probe_text.see("end")
 
     def _render_assessment(self) -> None:
         if self._assessment_rating is None:
@@ -2080,7 +2056,7 @@ class LatencyApp:
 
         self._reset_stats()
         self._path_metrics["run_started"] = True
-        self._refresh_path_panel()
+        self._refresh_path_panel(rebuild_history=True)
         self._stopping = False
         self._stop_event.clear()
         self._running.set()
@@ -2204,6 +2180,7 @@ class LatencyApp:
             text=i18n.t("stopping_button"), state="disabled"
         )
         self._set_status("status_stopping")
+        self._refresh_path_panel(recompute=False, rebuild_history=True)
         if (
             report_meta is not None
             and report_samples is not None
@@ -2281,6 +2258,8 @@ class LatencyApp:
                 displayed_time if use_hko_timestamp else generated_at
             ),
             "timestamp_source": "hko" if use_hko_timestamp else "local",
+            "probe_count": self._probe_path_count,
+            "average_1way_ms": self._path_average_1way_ms,
         }
         return {
             "version": __version__,
@@ -2359,7 +2338,7 @@ class LatencyApp:
         self._run_wan_delta_count = 0
         self._run_router_site_wan_ms = None
         self._reset_path_metrics()
-        self._refresh_path_panel()
+        self._refresh_path_panel(rebuild_history=True)
         for key, variable in self._metric_vars.items():
             variable.set(self._initial_metric_value(key))
 
@@ -2403,6 +2382,55 @@ class LatencyApp:
             "wan_source": None,
             "wan_estimated": False,
         }
+        self._probe_path_history: list[dict[str, object]] = []
+        self._probe_path_values: list[float] = []
+        self._probe_path_count = 0
+        self._path_average_1way_ms: float | None = None
+
+    def _append_path_probe_history(self, probe_failed: bool) -> None:
+        metrics = self._path_metrics
+        was_empty = not self._probe_path_history
+        estimate = metrics.get("click_to_server_ms")
+        available = (
+            metrics.get("click_to_server_status") == "available"
+            and pathmetrics.format_ms(estimate) is not None
+        )
+        value_ms = float(estimate) if available else None
+        dns_ms = metrics.get("dns_ms")
+        dns_value = (
+            float(dns_ms)
+            if pathmetrics.format_ms(dns_ms) is not None
+            and float(dns_ms) >= 0.0
+            else None
+        )
+        self._probe_path_count += 1
+        entry = {
+            "index": self._probe_path_count,
+            "value_ms": value_ms,
+            "dns_ms": dns_value,
+            "status": "ok" if available else "unavailable",
+            "monotonic": time.monotonic(),
+            "failed": probe_failed,
+        }
+        self._probe_path_history.append(entry)
+        if value_ms is not None:
+            self._probe_path_values.append(value_ms)
+        trimmed = len(self._probe_path_history) > MAX_PROBE_HISTORY
+        if trimmed:
+            del self._probe_path_history[
+                : len(self._probe_path_history) - MAX_PROBE_HISTORY
+            ]
+        self._path_average_1way_ms = pathmetrics.average_latency(
+            self._probe_path_values
+        )
+        self._refresh_probe_path_summary()
+        if trimmed:
+            self._rebuild_probe_path_text()
+        else:
+            self._append_probe_path_text(
+                entry,
+                replace_placeholder=was_empty,
+            )
 
     def _reset(self) -> None:
         self._cancel_shortcut_job()
@@ -2872,6 +2900,7 @@ class LatencyApp:
                     self._run_wan_delta_sum / self._run_wan_delta_count
                 )
             if value is None or isinstance(value, (int, float)):
+                self._append_path_probe_history(value is None)
                 self._update_latency(value)
                 latest = None if value is None else float(value)
                 average = (

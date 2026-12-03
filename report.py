@@ -286,6 +286,27 @@ def _request_path_lines(meta: dict) -> list[str]:
         "request_path_click_server_label",
         _format_request_path_click_server(path),
     )
+    probe_count = path.get("probe_count")
+    if (
+        isinstance(probe_count, int)
+        and not isinstance(probe_count, bool)
+        and probe_count >= 0
+    ):
+        average_count = str(probe_count)
+    else:
+        average_count = i18n.t("report_not_available")
+    average_1way = _finite_number(path.get("average_1way_ms"))
+    if average_1way is None or average_1way < 0:
+        average_value = i18n.t("report_not_available")
+    else:
+        average_value = i18n.t("path_ms_format").format(
+            value=f"{average_1way:.1f}",
+            unit=i18n.t("report_ms_unit"),
+        )
+    average_line = i18n.t("request_path_average_latency").format(
+        count=average_count,
+        value=average_value,
+    )
     click_server_definition = i18n.t(
         "request_path_click_server_definition"
     )
@@ -320,6 +341,7 @@ def _request_path_lines(meta: dict) -> list[str]:
             "run_click_server_label",
             _format_click_to_server_value(path),
         ),
+        average_line,
         _field("run_dns_resolve_label", dns_value),
         _field("run_router_site_wan_label", wan_value),
         click_server_note,

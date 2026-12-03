@@ -10,6 +10,9 @@ The visible Request Path panel includes:
 - **Click -> Server (1-way):** DNS lookup duration plus half the latest site
   RTT, shown with its DNS and path components as an estimate.
 
+A scrollable per-probe list shows one-way estimates and a separate average;
+failed probes count in the list but are excluded from that average.
+
 Read this as the estimated time from Start until the first request packet
 reaches the server, not the time for the server to finish responding.
 The one-way estimate stays pending until DNS and a site RTT are available. DNS

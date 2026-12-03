@@ -8,6 +8,7 @@ import pytest
 
 pytest.importorskip("_tkinter")
 import app as app_module
+import pathmetrics
 from chart import RingBuffer
 from report import MODE_MANUAL
 
@@ -79,6 +80,36 @@ class FakeWidget:
 
     def cget(self, key):
         return getattr(self, "options", {}).get(key)
+
+
+class FakeText(FakeWidget):
+    def __init__(self, content=""):
+        self.content = content
+        self.options = {}
+
+    def delete(self, _first, _last):
+        self.content = ""
+
+    def insert(self, index, value):
+        if index == "1.0":
+            self.content = value
+        else:
+            self.content += value
+
+    def get(self, _first, _last):
+        return self.content
+
+    def yview_moveto(self, fraction):
+        self.view_fraction = fraction
+
+    def yview_scroll(self, units, _what):
+        self.view_scroll = units
+
+    def yview(self):
+        return (0.0, 1.0)
+
+    def see(self, index):
+        self.seen = index
 
 
 class FakeEntry(FakeWidget):
@@ -206,24 +237,14 @@ def _make_app():
     app._time_value_var = FakeVar("pending")
     app._gateway_line_var = FakeVar("")
     app._gateway_rtt_line_var = FakeVar("")
-    app._path_click_router_var = FakeVar(app_module.i18n.t("path_pending"))
-    app._path_click_server_var = FakeVar(app_module.i18n.t("path_pending"))
-    app._path_dns_var = FakeVar(app_module.i18n.t("path_pending"))
-    app._path_wan_var = FakeVar(app_module.i18n.t("path_pending"))
+    app._path_probe_title_var = FakeVar("")
+    app._path_probe_average_var = FakeVar("")
     app.path_frame = FakeWidget()
-    app._path_label_keys = {
-        "click_router": "path_click_router",
-        "dns": "path_dns",
-        "wan": "path_wan",
-    }
-    app.path_labels = {
-        key: FakeWidget()
-        for key in app._path_label_keys
-    }
-    app.path_value_labels = {
-        key: FakeWidget()
-        for key in app._path_label_keys
-    }
+    app.path_probe_title = FakeWidget()
+    app.path_probe_text = FakeText(
+        app_module.i18n.t("path_probe_empty")
+    )
+    app.path_probe_average = FakeWidget()
     app._verdict_var = FakeVar("Assessment pending…")
     app.verdict_label = FakeWidget()
     app._assessment_rating = None
@@ -298,23 +319,31 @@ def test_request_path_panel_pending_filled_stop_and_reset(monkeypatch):
     app_module.i18n.set_language("en")
     app = _make_app()
     try:
+        app._probe_path_history.append(
+            {
+                "index": 1,
+                "value_ms": 1.0,
+                "dns_ms": 0.0,
+                "status": "ok",
+                "monotonic": 1.0,
+            }
+        )
+        app._probe_path_values.append(1.0)
+        app._probe_path_count = 1
+        app._path_average_1way_ms = 1.0
         monkeypatch.setattr(app_module.threading, "Thread", FakeThread)
         app._start_monitoring()
+        assert app._probe_path_history == []
+        assert app._probe_path_values == []
+        assert app._probe_path_count == 0
+        assert app._path_average_1way_ms is None
         assert app._path_metrics["run_started"] is True
-        assert app._path_click_router_var.get() == app_module.i18n.t(
-            "path_pending"
-        )
-        assert app._path_click_server_var.get() == app_module.i18n.t(
-            "path_pending"
-        )
+        assert app._path_metrics["click_to_server_status"] == "pending"
         app._click_monotonic = 100.0
         app._path_metrics["click_monotonic"] = 100.0
         app._refresh_path_panel()
-        assert app._path_dns_var.get() == app_module.i18n.t("path_pending")
-        assert app._path_click_server_var.get() == app_module.i18n.t(
-            "path_pending"
-        )
-        assert app._path_wan_var.get() == app_module.i18n.t("path_pending")
+        assert app._path_metrics["dns_received"] is False
+        assert app._path_metrics["click_to_server_status"] == "pending"
 
         app._apply_result(
             {
@@ -327,13 +356,9 @@ def test_request_path_panel_pending_filled_stop_and_reset(monkeypatch):
                 "perf_counter": 100.0,
             }
         )
-        assert "203.0.113.8" in app._path_dns_var.get()
-        assert app._path_click_server_var.get() == app_module.i18n.t(
-            "path_pending"
-        )
-        assert app_module.i18n.t("path_cached_marker") in (
-            app._path_dns_var.get()
-        )
+        assert app._path_metrics["dns_ms"] == pytest.approx(0.6)
+        assert app._path_metrics["dns_ip"] == "203.0.113.8"
+        assert app._path_metrics["click_to_server_status"] == "pending"
 
         app._apply_result(
             {
@@ -349,18 +374,9 @@ def test_request_path_panel_pending_filled_stop_and_reset(monkeypatch):
                 "site_perf_counter": 100.1,
             }
         )
-        assert "125.0" in app._path_click_router_var.get()
-        assert "20.0" in app._path_wan_var.get()
-        assert "13.1 ms" in app._path_click_server_var.get()
-        assert "DNS 0.6 + path 12.5" in (
-            app._path_click_server_var.get()
-        )
-        assert app_module.i18n.t("path_estimate_marker") in (
-            app._path_click_server_var.get()
-        )
-        assert app_module.i18n.t("path_estimate_marker") not in (
-            app._path_wan_var.get()
-        )
+        assert app._path_metrics["click_to_router_ms"] == pytest.approx(125.0)
+        assert app._path_metrics["wan_ms"] == pytest.approx(20.0)
+        assert app._path_metrics["click_to_server_ms"] == pytest.approx(13.1)
 
         app._apply_result(
             {
@@ -374,11 +390,8 @@ def test_request_path_panel_pending_filled_stop_and_reset(monkeypatch):
                 "perf_counter": 100.5,
             }
         )
-        assert "0.0" in app._path_wan_var.get()
-        assert "3.1 ms" in app._path_click_server_var.get()
-        assert app_module.i18n.t("path_estimate_marker") in (
-            app._path_wan_var.get()
-        )
+        assert app._path_metrics["wan_ms"] == 0.0
+        assert app._path_metrics["click_to_server_ms"] == pytest.approx(3.1)
 
         app._apply_result(
             {
@@ -399,26 +412,34 @@ def test_request_path_panel_pending_filled_stop_and_reset(monkeypatch):
                 "monotonic": 50.8,
             }
         )
-        assert "20.0" in app._path_wan_var.get()
-        assert "13.1 ms" in app._path_click_server_var.get()
-        assert app_module.i18n.t("path_estimate_marker") in (
-            app._path_wan_var.get()
+        assert app._path_metrics["wan_ms"] == pytest.approx(20.0)
+        assert app._path_metrics["click_to_server_ms"] == pytest.approx(13.1)
+
+        app._apply_result(
+            {
+                "type": "latency",
+                "generation": app._stats_generation,
+                "value": 25.0,
+            }
         )
+        assert len(app._probe_path_history) == 1
 
         app._running.set()
         app._stop()
-        assert "125.0" in app._path_click_router_var.get()
-        assert "13.1 ms" in app._path_click_server_var.get()
-        assert "20.0" in app._path_wan_var.get()
+        assert len(app._probe_path_history) == 1
+        assert "1. Click ▶ DNS ▶ Router ▶ Web server - 13.1 ms" in (
+            app.path_probe_text.content
+        )
 
         app._reset_stats()
-        for variable in (
-            app._path_click_router_var,
-            app._path_click_server_var,
-            app._path_dns_var,
-            app._path_wan_var,
-        ):
-            assert variable.get() == app_module.i18n.t("path_pending")
+        assert app._probe_path_history == []
+        assert app._path_probe_title_var.get() == app_module.i18n.t(
+            "path_probe_title"
+        ).format(count=0)
+        assert app.path_probe_text.content == app_module.i18n.t(
+            "path_probe_empty"
+        )
+        assert app._path_probe_average_var.get().endswith("—")
         assert app._path_metrics["dns_ip"] is None
         assert app._path_metrics["wan_ms"] is None
     finally:
@@ -438,9 +459,7 @@ def test_click_to_server_waits_for_dns_and_never_uses_failed_host_rtt():
             "port": 443,
         }
     )
-    assert app._path_click_server_var.get() == app_module.i18n.t(
-        "path_pending"
-    )
+    assert app._path_metrics["click_to_server_status"] == "pending"
 
     app._apply_result(
         {
@@ -454,9 +473,6 @@ def test_click_to_server_waits_for_dns_and_never_uses_failed_host_rtt():
     )
 
     assert app._path_metrics["click_to_server_status"] == "unavailable"
-    assert app._path_click_server_var.get() == app_module.i18n.t(
-        "path_unavailable"
-    )
 
 
 def test_click_to_server_fills_after_dns_and_latency():
@@ -471,9 +487,7 @@ def test_click_to_server_fills_after_dns_and_latency():
             "family": "ipv4",
         }
     )
-    assert app._path_click_server_var.get() == app_module.i18n.t(
-        "path_pending"
-    )
+    assert app._path_metrics["click_to_server_status"] == "pending"
 
     app._apply_result(
         {
@@ -484,10 +498,9 @@ def test_click_to_server_fills_after_dns_and_latency():
     )
 
     assert app._path_metrics["click_to_server_ms"] == pytest.approx(10.4)
-    assert "10.4 ms" in app._path_click_server_var.get()
-    assert "DNS 0.4 + path 10.0" in (
-        app._path_click_server_var.get()
-    )
+    assert app._probe_path_history[-1]["value_ms"] == pytest.approx(10.4)
+    assert app._probe_path_history[-1]["dns_ms"] == pytest.approx(0.4)
+    assert app._path_probe_average_var.get().endswith("10.4 ms")
 
 
 def test_click_to_server_language_toggle_preserves_number(monkeypatch):
@@ -510,16 +523,200 @@ def test_click_to_server_language_toggle_preserves_number(monkeypatch):
             "value": 20.0,
         }
     )
-    english_value = app._path_click_server_var.get()
+    english_value = app.path_probe_text.content
     metrics_before_toggle = dict(app._path_metrics)
 
     app.root = FakeRoot()
     _prepare_retranslation(app)
     app._toggle_language()
 
-    assert "10.4毫秒" in app._path_click_server_var.get()
-    assert app._path_click_server_var.get() != english_value
+    assert "10.4毫秒" in app.path_probe_text.content
+    assert app.path_probe_text.content != english_value
     assert app._path_metrics == metrics_before_toggle
+
+
+def test_probe_history_snapshots_dns_and_excludes_failed_probes(monkeypatch):
+    monkeypatch.setattr(app_module.i18n, "_current", "en")
+    app = _make_app()
+    app._path_metrics["run_started"] = True
+
+    app._apply_result(
+        {
+            "type": "dns_result",
+            "generation": app._path_generation,
+            "elapsed_ms": 0.4,
+            "ip": "203.0.113.8",
+            "family": "ipv4",
+        }
+    )
+    app._apply_result(
+        {
+            "type": "latency",
+            "generation": app._stats_generation,
+            "value": 20.0,
+        }
+    )
+    app._apply_result(
+        {
+            "type": "latency",
+            "generation": app._stats_generation,
+            "value": None,
+        }
+    )
+
+    app._apply_result(
+        {
+            "type": "dns_result",
+            "generation": app._path_generation,
+            "elapsed_ms": 2.0,
+            "ip": "203.0.113.9",
+            "family": "ipv4",
+        }
+    )
+    app._apply_result(
+        {
+            "type": "latency",
+            "generation": app._stats_generation,
+            "value": 30.0,
+        }
+    )
+
+    assert app._total == app._probe_path_count == 3
+    assert [probe["index"] for probe in app._probe_path_history] == [1, 2, 3]
+    assert [
+        probe["value_ms"]
+        for probe in app._probe_path_history
+    ] == [10.4, None, 17.0]
+    assert [probe["dns_ms"] for probe in app._probe_path_history] == [
+        0.4,
+        0.4,
+        2.0,
+    ]
+    assert [probe["status"] for probe in app._probe_path_history] == [
+        "ok",
+        "unavailable",
+        "ok",
+    ]
+    assert app._probe_path_history[1]["failed"] is True
+    assert all(
+        isinstance(probe["monotonic"], float)
+        for probe in app._probe_path_history
+    )
+    assert app._probe_path_values == [10.4, 17.0]
+    assert app._path_average_1way_ms == 13.7
+    assert "1. Click ▶ DNS ▶ Router ▶ Web server - 10.4 ms" in (
+        app.path_probe_text.content
+    )
+    assert "2. Click ▶ DNS ▶ Router ▶ Web server - failed" in (
+        app.path_probe_text.content
+    )
+    assert "3. Click ▶ DNS ▶ Router ▶ Web server - 17.0 ms" in (
+        app.path_probe_text.content
+    )
+    assert app.path_probe_text.seen == "end"
+    assert len(app.path_probe_text.content.splitlines()) == 3
+    assert "current no. of probes is 3" in app._path_probe_title_var.get()
+    assert app._path_probe_average_var.get().endswith("13.7 ms")
+
+    history_before_toggle = list(app._probe_path_history)
+    app_module.i18n.set_language("zh_HK")
+    app._refresh_path_panel(recompute=False, rebuild_history=True)
+    assert "失敗" in app.path_probe_text.content
+    assert "10.4毫秒" in app.path_probe_text.content
+    assert len(app.path_probe_text.content.splitlines()) == 3
+    assert app._probe_path_history == history_before_toggle
+
+    app._running.set()
+    app._stop()
+    assert app.path_probe_text.content
+    assert len(app.path_probe_text.content.splitlines()) == 3
+    app._refresh_path_panel()
+    assert app._probe_path_count == 3
+    app._reset_stats()
+    assert app._probe_path_history == []
+    assert app._probe_path_values == []
+    assert app._probe_path_count == 0
+    assert app._path_average_1way_ms is None
+    assert app.path_probe_text.content == app_module.i18n.t(
+        "path_probe_empty"
+    )
+    assert app._path_probe_title_var.get() == app_module.i18n.t(
+        "path_probe_title"
+    ).format(count=0)
+    assert app._path_probe_average_var.get().endswith("—")
+
+
+def test_probe_history_ignores_rejected_generation_and_caps_old_entries(
+    monkeypatch,
+):
+    app = _make_app()
+    app._path_metrics["run_started"] = True
+    app._apply_result(
+        {
+            "type": "latency",
+            "generation": app._stats_generation + 1,
+            "value": 20.0,
+        }
+    )
+    assert app._probe_path_history == []
+    assert app._probe_path_count == 0
+
+    monkeypatch.setattr(app_module, "MAX_PROBE_HISTORY", 3)
+    app._apply_result(
+        {
+            "type": "dns_result",
+            "generation": app._path_generation,
+            "elapsed_ms": 1.0,
+            "ip": "203.0.113.8",
+            "family": "ipv4",
+        }
+    )
+    for probe_number in range(1, 6):
+        app._apply_result(
+            {
+                "type": "latency",
+                "generation": app._stats_generation,
+                "value": float(probe_number * 2),
+            }
+        )
+
+    assert [probe["index"] for probe in app._probe_path_history] == [3, 4, 5]
+    assert [probe["value_ms"] for probe in app._probe_path_history] == [
+        4.0,
+        5.0,
+        6.0,
+    ]
+    assert app._probe_path_count == 5
+    assert app._probe_path_values == [2.0, 3.0, 4.0, 5.0, 6.0]
+    assert app._path_average_1way_ms == 4.0
+    assert app._path_probe_title_var.get().endswith("5)")
+    assert app.path_probe_text.content.startswith(
+        "3. Click ▶ DNS ▶ Router ▶ Web server - 4.0 ms"
+    )
+
+
+def test_probe_history_does_not_append_on_refresh_or_rejected_result():
+    app = _make_app()
+    app._path_metrics["run_started"] = True
+    app._apply_result(
+        {
+            "type": "dns_result",
+            "generation": app._path_generation,
+            "elapsed_ms": 0.5,
+            "ip": "203.0.113.8",
+            "family": "ipv4",
+        }
+    )
+    result = {
+        "type": "latency",
+        "generation": app._stats_generation,
+        "value": 10.0,
+    }
+    app._apply_result(result)
+    app._refresh_path_panel()
+    app._refresh_path_panel(recompute=False)
+    assert app._probe_path_count == 1
+    assert len(app._probe_path_history) == 1
 
 
 def test_closing_cancels_the_queue_poll_callback():
@@ -763,6 +960,8 @@ def test_report_meta_captures_request_path_and_timestamp_basis():
         router_probe_method="tcp",
         router_probe_port=443,
     )
+    app._probe_path_count = 4
+    app._path_average_1way_ms = 8.75
 
     meta = app._build_report_meta()
     path = meta["request_path"]
@@ -780,6 +979,9 @@ def test_report_meta_captures_request_path_and_timestamp_basis():
     assert path["router_probe_port"] == 443
     assert path["timestamp_source"] == "hko"
     assert path["timestamp"] == "2026-11-30 19:15:00.000"
+    assert path["probe_count"] == 4
+    assert path["average_1way_ms"] == 8.75
+    assert "history" not in path
 
     app._hko_offset = None
     app._time_value_var.set(app_module.i18n.t("hko_sync_pending"))
@@ -1056,73 +1258,64 @@ def test_metrics_heading_retranslates_and_fits_default_window():
             assert app.path_frame.cget("text") == app_module.i18n.t(
                 "path_panel_title"
             )
-            path_values = {
-                "click_router": app._path_click_router_var,
-                "dns": app._path_dns_var,
-                "wan": app._path_wan_var,
-                "click_server": app._path_click_server_var,
-            }
-            assert tuple(app.path_labels) == (
-                "click_router",
-                "dns",
-                "wan",
-                "click_server",
-            )
             assert len(app.lan_frame.winfo_children()) == 2
-            assert len(app.path_frame.winfo_children()) == 9
-            assert int(app.path_separator.grid_info()["row"]) == 3
-            assert int(
-                app.path_labels["click_server"].grid_info()["row"]
-            ) == 4
-            assert int(
-                app.path_value_labels["click_server"].grid_info()["row"]
-            ) == 4
-            assert app.path_value_labels["click_server"].cget("style") == (
-                "PathTotal.TLabel"
-            )
+            assert len(app.path_frame.winfo_children()) == 3
+            assert int(app.path_probe_title.grid_info()["row"]) == 0
+            assert int(app.path_probe_text.master.grid_info()["row"]) == 1
+            assert int(app.path_probe_average.grid_info()["row"]) == 2
             total_font = app_module.tkfont.Font(
                 root=app.root,
                 font=style.lookup("PathTotal.TLabel", "font"),
             )
             assert total_font.actual("weight") == "bold"
-
-            for name in (
-                "click_router",
-                "dns",
-                "wan",
-                "click_server",
-            ):
-                label = app.path_labels[name]
-                value_label = app.path_value_labels[name]
+            for label in (app.path_probe_title, app.path_probe_average):
                 assert label.winfo_ismapped()
-                assert value_label.winfo_ismapped()
-                assert label.cget("text") == app_module.i18n.t(
-                    app._path_label_keys[name]
-                )
-                label_font = app_module.tkfont.Font(
-                    root=app.root, font=label.cget("font")
-                )
-                assert label_font.measure(label.cget("text")) <= (
-                    label.winfo_width()
-                )
-                value_style = value_label.cget("style") or "TLabel"
-                value_font_spec = style.lookup(value_style, "font")
-                value_font = app_module.tkfont.Font(
+                font = app_module.tkfont.Font(
                     root=app.root,
-                    font=value_font_spec or value_label.cget("font"),
+                    font=(
+                        style.lookup("PathTotal.TLabel", "font")
+                        if label is app.path_probe_average
+                        else label.cget("font")
+                    ),
                 )
                 available_width = min(
-                    value_label.winfo_width(),
-                    int(value_label.cget("wraplength")),
+                    label.winfo_width(),
+                    int(label.cget("wraplength")),
                 )
-                text_width = value_font.measure(path_values[name].get())
                 minimum_lines = max(
                     1,
-                    (text_width + available_width - 1) // available_width,
+                    (
+                        font.measure(
+                            app._path_probe_title_var.get()
+                            if label is app.path_probe_title
+                            else app._path_probe_average_var.get()
+                        )
+                        + available_width
+                        - 1
+                    )
+                    // available_width,
                 )
-                assert value_label.winfo_height() >= (
-                    value_font.metrics("linespace") * minimum_lines - 2
+                assert label.winfo_height() >= (
+                    font.metrics("linespace") * minimum_lines - 2
                 )
+            assert app.path_probe_text.winfo_ismapped()
+            assert app.path_probe_scrollbar.winfo_ismapped()
+            assert int(app.path_probe_text.cget("height")) == 5
+            assert app.path_probe_text.cget("wrap") == "none"
+            assert app.path_probe_text.cget("state") == "disabled"
+            assert app.path_probe_text.yview()[0] > 0
+            list_font = app_module.tkfont.Font(
+                root=app.root, font=app.path_probe_text.cget("font")
+            )
+            assert list_font.measure("▶") > 0
+            rendered_lines = app.path_probe_text.get(
+                "1.0", "end-1c"
+            ).splitlines()
+            assert rendered_lines
+            assert max(list_font.measure(line) for line in rendered_lines) <= 430
+            assert max(list_font.measure(line) for line in rendered_lines) <= (
+                app.path_probe_text.winfo_width()
+            )
             assert app.chart_canvas.winfo_height() >= 120
 
         assert app.metrics_heading_label.cget("text") == (
@@ -1152,7 +1345,26 @@ def test_metrics_heading_retranslates_and_fits_default_window():
             wan_available=True,
             wan_ms=16.5,
         )
-        app._refresh_path_panel()
+        app._probe_path_history = [
+            {
+                "index": number + 1,
+                "value_ms": float(number),
+                "dns_ms": 1.2,
+                "status": "unavailable" if number == 3 else "ok",
+                "monotonic": float(number),
+                "failed": number == 3,
+            }
+            for number in range(10)
+        ]
+        app._probe_path_values = [
+            float(number) for number in range(10) if number != 3
+        ]
+        app._probe_path_count = 10
+        app._path_average_1way_ms = pathmetrics.average_latency(
+            app._probe_path_values
+        )
+        app._refresh_path_panel(rebuild_history=True)
+        app._append_path_probe_history(False)
 
         def assert_gateway_rtt_fits():
             app.root.update_idletasks()
@@ -1172,8 +1384,10 @@ def test_metrics_heading_retranslates_and_fits_default_window():
         assert_header_fits()
         assert_metrics_heading_fits()
         assert_path_panel_fits()
-        english_click_server = app._path_click_server_var.get()
-        assert "1501.2 ms" in english_click_server
+        english_path_history = app.path_probe_text.get("1.0", "end-1c")
+        assert "11. Click ▶ DNS ▶ Router ▶ Web server - 1501.2 ms" in (
+            english_path_history
+        )
 
         app._open_help()
         app.root.update()
@@ -1190,28 +1404,21 @@ def test_metrics_heading_retranslates_and_fits_default_window():
         assert_header_fits()
         assert_metrics_heading_fits()
         assert_path_panel_fits()
-        assert "1501.2毫秒" in app._path_click_server_var.get()
-        assert app._path_click_server_var.get() != english_click_server
-        assert "按下開始 -> 伺服器（單程）" == app.path_labels[
-            "click_server"
-        ].cget("text")
-        assert app._path_metrics == path_metrics_before_language_change
-        assert all(
-            variable.get() != app_module.i18n.t("path_pending")
-            for variable in (
-                app._path_click_router_var,
-                app._path_click_server_var,
-                app._path_dns_var,
-                app._path_wan_var,
-            )
+        chinese_path_history = app.path_probe_text.get(
+            "1.0", "end-1c"
         )
+        assert "11. 按下開始 ▶ DNS ▶ 路由器 ▶ 網頁伺服器 - 1501.2毫秒" in (
+            chinese_path_history
+        )
+        assert chinese_path_history != english_path_history
+        assert app._path_metrics == path_metrics_before_language_change
 
         app._toggle_language()
         app.root.update()
         assert app.lang_button.cget("text") == "繁體中文 (Trad. Chi)"
-        assert "Click -> Server (1-way)" == app.path_labels[
-            "click_server"
-        ].cget("text")
+        assert app.path_probe_text.get("1.0", "end-1c") == (
+            english_path_history
+        )
         assert_header_fits()
         assert_path_panel_fits()
         assert tuple(

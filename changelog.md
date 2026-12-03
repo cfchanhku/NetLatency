@@ -2,7 +2,17 @@
 
 All notable changes to this project are documented here. This project follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
-Version: 1.25.1
+Version: 1.26.0
+
+## [1.26.0] - 2026-12-03
+
+### Added
+
+- Added a scrollable per-probe Request Path list and one-way average.
+
+### Changed
+
+- The Request Path block now shows the probe history instead of the four summary rows.
 
 ## [1.25.1] - 2026-12-02
 

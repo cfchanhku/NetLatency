@@ -1,101 +1,78 @@
-# QA Test Report — 1.25.1
+# QA Test Report — 1.26.0
 
-**Version:** 1.25.1
-**Date:** 2026-12-02
+**Version:** 1.26.0
+**Date:** 2026-12-03
 
 ## Automated Results
 
 Compilation check: all top-level and test Python files compiled with
 `py_compile` — **PASS**.
 
-Test command: `python -m pytest tests -q` — **303 passed, 1 skipped**.
-Tk-dependent tests may be skipped when this validation interpreter cannot
-load its Tcl/Tk `init.tcl` library; the skip count varied between runs.
-Network-related tests use mocks and do not perform live DNS, TCP, ICMP, NTP,
-subprocess, or HTTP requests.
+Test command: `python -m pytest tests -q` — **315 passed**.
+The suite's network-related tests use mocks and do not perform live DNS, TCP,
+ICMP, NTP, subprocess, or HTTP requests.
 
 | Current release check | Result |
 |---|---|
 | Python compilation | All top-level and test modules compiled with `py_compile` |
-| Full offline test suite | 303 passed, 1 skipped in the latest run; Tcl/Tk initialization is unavailable in this interpreter |
-| Layout regression test | Checks both languages, status visibility, chart minimum, scrollbar state, compact resize, screen bounds, cached values, and animation jobs. It changes Tk scaling after widget construction and does not establish fresh-start DPI behavior. |
-| Request Path and localization | Bilingual value formatting, cache behavior, DNS failure, estimate handling, and Help/Report text are covered by automated tests |
-| Version CLI and metadata | `py -m version` prints 1.25.1; architecture/changelog consistency is checked |
+| Full offline test suite | 315 passed |
+| Layout regression test | Checks both languages, status visibility, chart minimum, scrollbar state, compact resize, screen bounds, cached values, and animation jobs. Tk scaling is changed after widget construction, so this is not a fresh-start DPI test. |
+| Request Path and localization | Bilingual per-probe formatting, DNS snapshots, failures, averaging, history limits, reset/stop behavior, and Help/Report content are covered by automated tests |
+| Version CLI and metadata | `python -m version` prints 1.26.0; architecture/changelog consistency is checked |
 | Artifact naming checks | Build scripts use version-derived names; root Markdown and scripts are checked for legacy fixed artifact names |
-| Packaging | Windows PyInstaller 6.22.3 onedir build succeeded and produced the expected versioned folder; standard-user bundle permissions are set by the build script |
+| Packaging | `build_win.bat` completed and verified the versioned one-file executable; a launch attempt displayed “Could not create temporary directory!” and did not reach the application UI |
 
-## Geometry Matrix
+## Request Path Geometry
 
-The Windows measurements below came from fresh Tk processes on a 1267×888
-display, with Tk scaling set before constructing the app. They are scripted
-widget-geometry measurements, not screenshots or physical monitor-scaling
-tests. `Body request` is the body's requested width × height; `Window` is the
-launched window width × height; status is allocated/requested height; edge is
-the window's right/bottom screen coordinate.
+The 480×640 checks used eight stored sample lines in each language. These are
+measured widget allocations and text-font widths, not physical monitor
+scaling measurements.
 
-| Platform | Language | Tk scaling | Body request | Window | Status px | Chart px | Scrollbar | Right/bottom edge |
-|---|---|---:|---:|---:|---:|---:|---|---:|
-| Windows | English | 1.33 (100%) | 417×629 | 436×657 | 24/24 | 122 | No | 859,763 |
-| Windows | Traditional Chinese | 1.33 (100%) | 422×647 | 441×676 | 25/25 | 122 | No | 862,773 |
-| Windows | English | 1.67 (125%) | 510×689 | 529×720 | 27/27 | 122 | No | 906,795 |
-| Windows | Traditional Chinese | 1.67 (125%) | 522×729 | 541×763 | 30/30 | 122 | No | 912,816 |
-| Windows | English | 2.0 (150%) | 611×772 | 630×807 | 31/31 | 122 | No | 956,838 |
-| Windows | Traditional Chinese | 2.0 (150%) | 610×807 | 629×808 | 33/33 | 122 | Yes | 956,839 |
-| macOS | English | 1.33 (100%) | Not run | Not run | Not run | Not run | Not run | Not run |
-| macOS | Traditional Chinese | 1.33 (100%) | Not run | Not run | Not run | Not run | Not run | Not run |
-| macOS | English | 1.67 (125%) | Not run | Not run | Not run | Not run | Not run | Not run |
-| macOS | Traditional Chinese | 1.67 (125%) | Not run | Not run | Not run | Not run | Not run | Not run |
-| macOS | English | 2.0 (150%) | Not run | Not run | Not run | Not run | Not run | Not run |
-| macOS | Traditional Chinese | 2.0 (150%) | Not run | Not run | Not run | Not run | Not run | Not run |
+| Language | Header | List | Average | Verdict | Chart | Status | List width | Longest line | ▶ glyph | Clipping |
+|---|---:|---:|---:|---:|---:|---:|---:|---:|---:|---|
+| English | 19 px | 75 px | 19 px | 19 px | 122 px | 24 px | 445 px | 256 px | 7 px | None observed |
+| Traditional Chinese | 20 px | 80 px | 19 px | 20 px | 122 px | 25 px | 445 px | 290 px | 6 px | None observed |
 
-At the 320 px minimum width, the status remained allocated at its requested
-height, the chart remained 122 px high, and vertical scrolling was enabled.
-However, at Tk scaling 2.0 some unwrapped text is wider than its control:
-English “Manual” text measured 58 px in a 13 px widget and “-- ms” measured
-46 px in a 20 px value label; the Traditional Chinese Probes value measured
-42 px in a 5 px value widget. The scrollbar only addresses vertical overflow.
-In a 768 px-high screen simulation, the startup window stayed within the
-usable screen bounds; the bottom edge was at or above 719 px.
+Both longest lines fit within the 430 px target. The five-line list scrolls to
+the newest entry; the main body remains scrollable when the whole window cannot
+fit at a smaller screen size.
 
 ## Manual Checks
 
-Fresh-process geometry checks were performed on Windows with Tk scaling set
-before widget construction; no separate visual/manual desktop inspection was
-performed and the layout did not connect to a network. The automated layout
-test changes Tk scaling after widget construction, and it skipped in the
-latest test run because Tcl/Tk could not be initialized. macOS was unavailable
-for visual or source-GUI verification.
+Automated Tk layout checks and font measurements were run on Windows. The
+requested live-host `python app.py` UI check could not be completed: UI control
+in Visual Studio Code was interrupted by active user input. The packaged
+executable was built, but its launch attempt failed before the app UI opened.
+No live network measurements were collected; macOS was unavailable.
 
 ### Request Path panel
 
 | Check | Result |
 |---|---|
-| Panel content and wrapping | Four rows, separator, bold total, label/value wrapping, two-row Local Network panel, and >=120 px chart verified by Tk geometry tests |
-| Pending -> DNS/site-RTT/router/WAN values | Automated state transitions pass; DNS failure is unavailable without a partial RTT/2 fallback |
-| Stop, Reset, and language toggle | Stop retains; Reset clears; language toggle changes text without changing cached inputs |
-| Report line | Bilingual Click -> Server one-way line and definition appear after WAN and before the method note; missing total/site RTT uses localized unavailable text |
-| Help explanation | Bilingual formula, symmetry assumption, cold/cached DNS behavior, failed-lookup behavior, and excluded phases verified |
-| Widget counts | Before: 4 Local Network labels + 6 Request Path labels = 10 widgets and 7 visible rows. After: 2 Local Network labels + 8 Request Path labels + 1 separator = 11 widgets and 6 visible rows |
-| Resizing | Automated layout test checks the scrollregion, fixed status row, and >=120 px chart after a compact resize; it does not scroll each section into view or test fresh construction at each DPI setting |
-| Live host run | Not performed; no real-host readings were collected |
+| Header count and list growth | Automated state/UI checks verify live count, ordered numbering, and eight displayed test entries |
+| Scrolling | Automated Tk layout check verifies newest-entry visibility and a working scrollbar |
+| Failed probe | Automated state check verifies localized failure marker, contiguous numbering, and exclusion from the average |
+| Language toggle | Automated checks rebuild both languages without duplicating lines or changing snapshots |
+| Stop / Reset | Automated state check verifies Stop retains entries and Reset clears history, count, and average |
+| Average | Unit/report tests verify arithmetic mean of usable values only and localized unavailable output |
+| Help and report | Both languages explain the formula, DNS caching/refresh, failure exclusion, and distinction from RTT Average; reports contain count/average but not the UI history |
+| Live-host checklist | Not completed; `python app.py` could not be driven because the UI automation was interrupted |
 
 ### Per-run diagnostics
 
 - **Programmatically verified:** DNS lookup runs off-thread with a bounded
-  wait, the resolved IP is queued to the UI, router probes are paired with
-  site probes, and their RTT difference is averaged for display and reports.
-- **Programmatically verified:** Click -> Server (1-way) uses
-  `pathmetrics.click_to_server_one_way_ms()` to add the full DNS duration to
-  half the latest site RTT, stays pending until both inputs are available,
-  and becomes unavailable on DNS failure. Stop preserves the cached value;
-  Reset clears it; language toggles reformat without changing the cached
-  calculation. The visible total row shows both components and the estimate
-  marker.
-- **Programmatically verified:** English and Traditional Chinese Request Path
-  labels and values wrap within the available width, with the chart retaining
-  at least 120 px.
-- **Not manually verified:** `python app.py` with a live host or visual
-  inspection of the packaged executable.
+  wait, and each generation-accepted latency result is applied once on the UI
+  thread. The per-probe value is snapshotted from the DNS duration in effect
+  and half that probe's site RTT; failed probes are numbered but have no value.
+- **Programmatically verified:** the average uses available snapshots only.
+  DNS refreshes affect later probes without rewriting earlier entries; Stop
+  retains history, Reset clears it, and language toggles rebuild the text
+  without changing stored values.
+- **Programmatically verified:** the scrollable five-line Request Path list
+  fits at 480×640 in English and Traditional Chinese, and the chart retains
+  122 px in the measured layout.
+- **Not manually verified:** a live host run, due to the UI-control
+  interruption and packaged executable startup error recorded above.
 
 ### Host active indicator
 
@@ -139,7 +116,9 @@ for visual or source-GUI verification.
   free from clipping at other screen sizes or native DPI configurations.
 - macOS was not visually verified; native Aqua label and scrollbar rendering
   may differ from the Windows Tk theme.
-- No live-host measurement or packaged-executable UI check was performed.
+- The packaged one-file executable build completed, but a launch attempt
+  stopped at PyInstaller's “Could not create temporary directory!” error;
+  app UI behavior from that binary remains unverified.
 - On macOS, the native Aqua theme may ignore ttk `fieldbackground`. In that
   case, the visible indicator is the 2 px yellow Frame halo around the field,
   rather than a full-field fill. This is by design, not a defect. The halo
@@ -189,4 +168,4 @@ for visual or source-GUI verification.
 ## Version Consistency
 
 `version.py`, the `Version:` header in `architecture.md`, and the
-`changelog.md` release entry all specify **1.25.1**.
+`changelog.md` release entry all specify **1.26.0**.

@@ -87,6 +87,27 @@ def test_click_to_server_one_way_uses_dns_plus_half_site_rtt(
     )
 
 
+@pytest.mark.parametrize(
+    ("values", "expected"),
+    (
+        ([], None),
+        ([None, None], None),
+        ([None, 4.0, 8.0], 6.0),
+        ([7.5], 7.5),
+        ([-1.0, math.nan, math.inf, -math.inf], None),
+        ([1.0, -2.0, 3.0], 2.0),
+    ),
+)
+def test_average_latency_uses_only_finite_non_negative_values(
+    values, expected
+):
+    assert pathmetrics.average_latency(values) == expected
+
+
+def test_average_latency_accepts_iterators_and_avoids_sum_overflow():
+    assert pathmetrics.average_latency(iter((1e308, 1e308))) == 1e308
+
+
 def test_format_ms_uses_stable_precision_and_returns_none_for_missing():
     assert pathmetrics.format_ms(1.256) == "1.3 ms"
     assert pathmetrics.format_ms(1.256, digits=2) == "1.26 ms"

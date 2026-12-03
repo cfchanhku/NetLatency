@@ -11,6 +11,18 @@ from report import (
 )
 
 
+def test_request_path_average_uses_not_available_for_missing_value(
+    monkeypatch,
+):
+    monkeypatch.setattr(i18n, "_current", "en")
+    meta = _report_meta()
+    meta["request_path"]["average_1way_ms"] = None
+
+    text = build_report(meta, [])
+
+    assert "Average latency (1-way) over 3 probes: N/A" in text
+
+
 @pytest.mark.parametrize(
     ("mode", "duration"),
     (
@@ -57,6 +69,8 @@ def _report_meta():
             "click_to_server_ms": 10.4,
             "click_to_server_dns_ms": 0.4,
             "click_to_server_path_ms": 10.0,
+            "probe_count": 3,
+            "average_1way_ms": 13.7,
             "site_rtt_ms": 20.0,
             "dns_ms": 0.6,
             "dns_ip": "203.0.113.8",
@@ -185,6 +199,8 @@ def test_request_path_section_is_after_summary_before_assessment(monkeypatch):
         "CLICK -> SERVER (1-WAY): 10.4 ms "
         "(DNS 0.4 ms + path 10.0 ms) (est.)"
     ) in text
+    average_line = "Average latency (1-way) over 3 probes: 13.7 ms"
+    assert average_line in text
     click_server_line = (
         "Click -> Server (one-way): 10.4 ms "
         "(DNS 0.4 ms + network 10.0 ms; estimate)"
@@ -196,6 +212,11 @@ def test_request_path_section_is_after_summary_before_assessment(monkeypatch):
     section = text.split("## Request Path", 1)[1].split(
         "## Assessment", 1
     )[0]
+    assert (
+        section.index("CLICK -> SERVER (1-WAY):")
+        < section.index(average_line)
+        < section.index("DNS RESOLVE:")
+    )
     assert click_server_line in section
     assert definition_line in section
     assert (
@@ -227,6 +248,7 @@ def test_request_path_section_uses_traditional_chinese(monkeypatch):
         "按下開始 -> 伺服器（單程）: 10.4毫秒"
         "：DNS 0.4毫秒 + 路徑 10.0毫秒（估算）"
     ) in text
+    assert "單程平均延遲（涵蓋 3 次探測）：13.7毫秒" in text
     click_server_line = (
         "按下開始 -> 伺服器（單程）: "
         "10.4毫秒（DNS 0.4毫秒 + 網絡 10.0毫秒；估算）"

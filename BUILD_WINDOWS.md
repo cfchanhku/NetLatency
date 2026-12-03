@@ -81,9 +81,11 @@ scaling. Toggle languages and confirm cached values do not change; then resize
 the main window down to its allowed minimum and verify the vertical scrollbar
 reveals every section without shrinking the chart or status bar. Confirm that
 mouse-wheel scrolling over the main body does not take over Help or Report
-text scrolling. The automated layout test iterates Tk scaling after creating
-the widgets, so it does not replace checking a fresh launch at each native
-display scale. At the minimum width, inspect the mode controls and metric
+text scrolling. In the Request Path panel, apply enough probes to verify that
+the per-probe history has its own working scrollbar, counts failed probes, and
+keeps earlier displayed values when DNS refreshes. The automated layout test
+iterates Tk scaling after creating the widgets, so it does not replace checking
+a fresh launch at each native display scale. At the minimum width, inspect the mode controls and metric
 values for horizontal clipping as well.
 
 The host starts empty; enter a host or the supported `1` shortcut and press

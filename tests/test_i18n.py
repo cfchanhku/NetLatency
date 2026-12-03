@@ -99,11 +99,13 @@ def test_local_network_translation_keys_exist_in_both_languages():
         assert all(translations[key] for key in required_keys)
 
 
-def test_click_to_server_translations_exist_in_both_languages():
+def test_probe_path_translations_exist_in_both_languages():
     required_keys = {
-        "path_click_server",
-        "path_click_server_value",
-        "run_click_server_label",
+        "path_probe_title",
+        "path_probe_line",
+        "path_probe_failed_marker",
+        "path_probe_average",
+        "path_probe_empty",
     }
 
     for translations in i18n.TRANSLATIONS.values():
@@ -397,6 +399,11 @@ def test_help_bodies_are_substantive():
     assert "cached lookup" in english
     assert "Not available rather than a partial number" in english
     assert "TCP handshake completion, TLS, server processing" in english
+    assert "V = DNS duration in effect for that probe" in english
+    assert "at the start of each run and cached" in english
+    assert "failed probes have no latency value" in english
+    assert "excluded from its average" in english
+    assert "not the RTT-based Average in Metrics" in english
 
     chinese = i18n.TRANSLATIONS["zh_HK"]["help_request_path_body"]
     assert "DNS 解析時間 + 網站 TCP RTT/2" in chinese
@@ -405,6 +412,11 @@ def test_help_bodies_are_substantive():
     assert "命中快取" in chinese
     assert "無法取得" in chinese
     assert "TLS" in chinese
+    assert "該次探測有效的 DNS 時間" in chinese
+    assert "每次記錄開始時解析一次並快取" in chinese
+    assert "失敗探測沒有延遲數值" in chinese
+    assert "不納入平均值" in chinese
+    assert "並非指標面板中以 RTT 計算的平均值" in chinese
 
 
 def test_language_switch_returns_localized_app_title():

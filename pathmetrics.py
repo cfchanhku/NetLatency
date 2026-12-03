@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import ipaddress
 import math
+from collections.abc import Iterable
 from numbers import Real
 
 
@@ -58,6 +59,19 @@ def click_to_server_one_way_ms(
         return None
     total = dns + path_ms
     return total if math.isfinite(total) else None
+
+
+def average_latency(values: Iterable[float | None]) -> float | None:
+    """Return the mean of finite, non-negative latency values."""
+    count = 0
+    average = 0.0
+    for value in values:
+        number = _finite_number(value)
+        if number is None or number < 0.0:
+            continue
+        count += 1
+        average += (number - average) / count
+    return average if count else None
 
 
 def format_ms(value: float | None, digits: int = 1) -> str | None:

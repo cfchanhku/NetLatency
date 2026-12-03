@@ -13,20 +13,25 @@ TRANSLATIONS: dict[str, dict[str, str]] = {
         "interval_label": "Interval:",
         "lan_panel_title": "Local Network",
         "path_panel_title": "Request Path",
-        "path_click_router": "Click -> Router",
-        "path_click_server": "Click -> Server (1-way)",
-        "path_dns": "DNS Resolve + IP",
-        "path_wan": "Router -> Site (WAN)",
         "path_pending": "—",
         "path_unavailable": "Not available",
         "path_ms_format": "{value} {unit}",
-        "path_click_router_value": "{value}",
+        "path_probe_title": (
+            "Click to web server (1-way, current no. of probes is {count})"
+        ),
+        "path_probe_line": (
+            "{number}. Click ▶ DNS ▶ Router ▶ Web server - {value}"
+        ),
+        "path_probe_failed_marker": "failed",
+        "path_probe_ms_value": "{value} ms",
+        "path_probe_empty": "No probes yet",
+        "path_probe_average": (
+            "Average latency (1-way): Click ▶ DNS ▶ Router ▶ "
+            "Web server is {value}"
+        ),
         "path_click_server_value": (
             "{value} (DNS {dns} + path {path}){estimate}"
         ),
-        "path_dns_value": "{duration} · {ip}{cache_marker}",
-        "path_wan_value": "{value}{estimate}",
-        "path_cached_marker": " (cached)",
         "path_estimate_marker": " (est.)",
         "lan_gateway": "Gateway (Router)",
         "lan_gateway_rtt": "Gateway (Router) RTT",
@@ -58,6 +63,9 @@ TRANSLATIONS: dict[str, dict[str, str]] = {
         "request_path_click_server_label": "Click -> Server (one-way)",
         "request_path_click_server_value": (
             "{total} (DNS {dns} + network {network}; estimate)"
+        ),
+        "request_path_average_latency": (
+            "Average latency (1-way) over {count} probes: {value}"
         ),
         "request_path_click_server_definition": (
             "Definition: time from Start until the first request packet "
@@ -148,15 +156,23 @@ TRANSLATIONS: dict[str, dict[str, str]] = {
             "path and excludes TCP handshake completion, TLS, server "
             "processing, and body download. A cold DNS lookup may take "
             "longer; a cached lookup can be near zero. DNS is measured once "
-            "per run and refreshed after 300 seconds or three consecutive "
-            "TCP failures. If DNS fails, the hostname fallback hides lookup "
+            "at the start of each run and cached, then refreshed after 300 "
+            "seconds or three consecutive TCP failures. The scrollable "
+            "per-probe list shows V = DNS duration in effect for that probe "
+            "+ site TCP "
+            "RTT/2. If DNS fails, the hostname fallback hides lookup "
             "time inside the RTT, so Click -> Server shows Not available "
             "rather than a partial number. ICMP and TCP probes may use different "
             "router "
             "code paths, so the router figure and WAN difference are "
             "indicative, not exact. TCP probes to router ports may be "
             "filtered; if unavailable, the app falls back to the 10 s ICMP "
-            "RTT."
+            "RTT. The per-probe list snapshots the DNS duration in effect "
+            "when each result is applied; failed probes have no latency "
+            "value, so they remain listed and counted but are excluded from "
+            "its average. This one-way average is an "
+            "estimate assuming a symmetric path, not the RTT-based Average "
+            "in Metrics."
         ),
         "rtt_benchmarks_title": "General RTT Benchmarks",
         "rtt_range_best": "Best (< 20 ms)",
@@ -401,20 +417,25 @@ TRANSLATIONS: dict[str, dict[str, str]] = {
         "interval_label": "間隔：",
         "lan_panel_title": "本機網絡",
         "path_panel_title": "請求路徑",
-        "path_click_router": "按下開始 -> 路由器",
-        "path_click_server": "按下開始 -> 伺服器（單程）",
-        "path_dns": "DNS 解析 + IP",
-        "path_wan": "路由器 -> 網站（廣域網）",
         "path_pending": "—",
         "path_unavailable": "無法取得",
         "path_ms_format": "{value}{unit}",
-        "path_click_router_value": "{value}",
+        "path_probe_title": (
+            "按下開始至網站伺服器（單程；目前探測次數：{count}）"
+        ),
+        "path_probe_line": (
+            "{number}. 按下開始 ▶ DNS ▶ 路由器 ▶ 網頁伺服器 - {value}"
+        ),
+        "path_probe_failed_marker": "失敗",
+        "path_probe_ms_value": "{value}毫秒",
+        "path_probe_empty": "尚未探測",
+        "path_probe_average": (
+            "平均延遲（單程）：按下開始 ▶ DNS ▶ 路由器 ▶ "
+            "網頁伺服器為 {value}"
+        ),
         "path_click_server_value": (
             "{value}：DNS {dns} + 路徑 {path}{estimate}"
         ),
-        "path_dns_value": "{duration} · {ip}{cache_marker}",
-        "path_wan_value": "{value}{estimate}",
-        "path_cached_marker": "（快取）",
         "path_estimate_marker": "（估算）",
         "lan_gateway": "閘道（路由器）",
         "lan_gateway_rtt": "閘道（路由器）往返時間",
@@ -446,6 +467,9 @@ TRANSLATIONS: dict[str, dict[str, str]] = {
         "request_path_click_server_label": "按下開始 -> 伺服器（單程）",
         "request_path_click_server_value": (
             "{total}（DNS {dns} + 網絡 {network}；估算）"
+        ),
+        "request_path_average_latency": (
+            "單程平均延遲（涵蓋 {count} 次探測）：{value}"
         ),
         "request_path_click_server_definition": (
             "定義：由按下開始至第一個請求封包到達伺服器的時間"
@@ -526,13 +550,16 @@ TRANSLATIONS: dict[str, dict[str, str]] = {
             "由按下開始至第一個請求封包到達伺服器的時間，公式為 DNS 解析時間 + "
             "網站 TCP RTT/2。此估算假設來回路徑對稱，不包括 TCP 握手完成、TLS、"
             "伺服器處理或下載內容的時間。冷快取時 DNS 解析可能較慢；命中快取時"
-            "則可能接近 0。DNS 每次記錄開始時解析一次，並於 300 秒後或連續三次 "
-            "TCP 失敗後重新解析。DNS 失敗時會改用主機名稱探測，DNS 時間會隱藏在"
+            "則可能接近 0。DNS 失敗時會改用主機名稱探測，DNS 時間會隱藏在"
             "RTT 之中，因此「按下開始 -> 伺服器」會顯示「無法取得」，不會顯示"
             "部分數值。ICMP 與 TCP 探測可能經過路由器內"
             "不同處理路徑，因此路由器數值及廣域網差值只供參考，並非精確值。"
             "路由器可能過濾 TCP 探測連接埠；若 TCP 探測不可用，程式會改用 10 秒"
-            "ICMP RTT 後備值。"
+            "ICMP RTT 後備值。DNS 每次記錄開始時解析一次並快取，並於 300 秒後或"
+            "連續三次 TCP 失敗後重新解析。可捲動逐次探測清單顯示 V = 該次探測有效的 "
+            "DNS 時間 + 網站 TCP RTT/2。逐次探測清單會記錄每個結果套用時有效的 DNS 時間；"
+            "失敗探測沒有延遲數值，因此會列出並計入次數，但不納入平均值。此單程平均是假設來回路徑對稱的"
+            "估算，並非指標面板中以 RTT 計算的平均值。"
         ),
         "rtt_benchmarks_title": "一般往返時間基準",
         "rtt_range_best": "最佳（< 20 毫秒）",
