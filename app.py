@@ -392,14 +392,10 @@ class LatencyApp:
         )
         self.start_button.grid(row=0, column=1, sticky="ew")
 
-        self.metrics_frame = ttk.LabelFrame(content, text="", padding=5)
-        self.metrics_frame.pack(fill="x", pady=(0, 4))
-        metrics_header = ttk.Frame(self.metrics_frame)
-        metrics_header.grid(
-            row=0, column=0, columnspan=2, sticky="ew", pady=(0, 2)
-        )
+        self.metrics_header_frame = ttk.Frame(content)
+        self.metrics_header_frame.pack(fill="x", pady=(0, 4))
         self.metrics_heading_label = ttk.Label(
-            metrics_header, text="", style="TLabelframe.Label"
+            self.metrics_header_frame, text="", style="TLabelframe.Label"
         )
         self.metrics_heading_label.pack(side="left")
         self._pip_font = tkfont.Font(
@@ -419,7 +415,7 @@ class LatencyApp:
             pip_width / 2
         )
         self._pips_canvas = tk.Canvas(
-            metrics_header,
+            self.metrics_header_frame,
             width=pip_canvas_width,
             height=pip_canvas_height,
             background="#f0f0f0",
@@ -436,9 +432,10 @@ class LatencyApp:
                 font=self._pip_font,
                 tags=(f"pip{index}",),
             )
+        self.metrics_frame = ttk.LabelFrame(content, text="", padding=5)
+        self.metrics_frame.pack(fill="x", pady=(0, 4))
         metric_names = (
             ("metric_latest", "latest"),
-            ("metric_average", "average"),
             ("metric_minimum", "minimum"),
             ("metric_maximum", "maximum"),
             ("metric_loss_rate", "loss"),
@@ -446,7 +443,6 @@ class LatencyApp:
         )
         for index, (label_key, key) in enumerate(metric_names):
             row, column = divmod(index, 2)
-            row += 1
             cell = ttk.Frame(self.metrics_frame)
             cell.grid(row=row, column=column, sticky="w", padx=4, pady=1)
             label_widget = ttk.Label(cell, text="")
@@ -459,10 +455,7 @@ class LatencyApp:
                 cell,
                 textvariable=value,
                 width=13,
-                style="PulseOn.TLabel" if key == "average" else "TLabel",
             )
-            if key == "average":
-                value_widget.configure(font=self._ui_font(10, "bold"))
             value_widget.pack(side="left", padx=(4, 0))
             self.metric_value_labels[key] = value_widget
         self.metrics_frame.columnconfigure(0, weight=1)
@@ -818,9 +811,6 @@ class LatencyApp:
             foreground="#666666",
         )
         self.verdict_label.configure(font=self._ui_font(9))
-        self.metric_value_labels["average"].configure(
-            font=self._ui_font(10, "bold")
-        )
         self.gateway_rtt_line_label.configure(
             font=self._ui_font(9, "bold")
         )
@@ -830,7 +820,6 @@ class LatencyApp:
 
     def _apply_flash_style(self) -> None:
         style = "PulseOn.TLabel" if self._flash_on else "PulseOff.TLabel"
-        self.metric_value_labels["average"].configure(style=style)
         self.gateway_rtt_line_label.configure(style=style)
 
     def _start_animations(self) -> None:
@@ -3069,13 +3058,6 @@ class LatencyApp:
             i18n.t("latency_placeholder")
             if self._latest is None
             else i18n.t("latency_format").format(value=self._latest)
-        )
-        self._metric_vars["average"].set(
-            i18n.t("latency_placeholder")
-            if self._success_count == 0
-            else i18n.t("latency_format").format(
-                value=self._latency_sum / self._success_count
-            )
         )
         self._metric_vars["minimum"].set(
             i18n.t("latency_placeholder")

@@ -273,9 +273,8 @@ def _make_app():
     app._last_ntp_success_monotonic = None
     app._metric_vars = {
         key: FakeVar("")
-        for key in ("latest", "average", "minimum", "maximum", "loss", "probes")
+        for key in ("latest", "minimum", "maximum", "loss", "probes")
     }
-    app.metric_value_labels = {"average": FakeWidget()}
     app.gateway_rtt_line_label = FakeWidget()
     app._pips_canvas = FakeCanvas()
     app.chart_buffer = RingBuffer(capacity=120)
@@ -290,6 +289,7 @@ def _prepare_retranslation(app):
     app._stopping = False
     app._metric_label_keys = {}
     app.metric_labels = {}
+    app.metrics_header_frame = FakeWidget()
     app.title_label = FakeWidget()
     app.subtitle_label = FakeWidget()
     app.host_label = FakeWidget()
@@ -1213,6 +1213,30 @@ def test_metrics_heading_retranslates_and_fits_default_window():
 
     try:
         app.root.update()
+        metric_keys = {"latest", "minimum", "maximum", "loss", "probes"}
+        assert set(app._metric_vars) == metric_keys
+        assert set(app.metric_labels) == metric_keys
+        assert set(app.metric_value_labels) == metric_keys
+        assert len({id(label) for label in app.metric_labels.values()}) == 5
+        assert len({id(label) for label in app.metric_value_labels.values()}) == 5
+        assert len(app.metrics_frame.winfo_children()) == 5
+        assert app.metrics_header_frame.pack_slaves() == [
+            app.metrics_heading_label,
+            app._pips_canvas,
+        ]
+        assert app.metrics_frame.cget("text") == ""
+        assert app.metrics_heading_label.master is app.metrics_header_frame
+        assert app._pips_canvas.master is app.metrics_header_frame
+        assert app.metrics_header_frame.master is app.metrics_frame.master
+        assert app.metrics_heading_label not in app.metrics_frame.winfo_children()
+        assert app._pips_canvas not in app.metrics_frame.winfo_children()
+        packed_children = app.metrics_header_frame.master.pack_slaves()
+        assert packed_children.index(app.metrics_frame) == (
+            packed_children.index(app.metrics_header_frame) + 1
+        )
+        assert len(app.metrics_frame.grid_slaves(row=0)) == 2
+        assert len(app.metrics_frame.grid_slaves(row=1)) == 2
+        assert len(app.metrics_frame.grid_slaves(row=2)) == 1
         original_values = tuple(
             variable.get() for variable in app._metric_vars.values()
         )
@@ -1803,7 +1827,7 @@ def test_reset_cancels_timed_report_and_clears_recording():
     app._set_host_active(True)
     app._metric_vars = {
         key: FakeVar("")
-        for key in ("latest", "average", "minimum", "maximum", "loss", "probes")
+        for key in ("latest", "minimum", "maximum", "loss", "probes")
     }
     app._record_mode = "1min"
     app._recording_active = True
@@ -1833,7 +1857,7 @@ def test_latency_samples_are_captured_with_a_stable_schema():
     app = _make_app()
     app._metric_vars = {
         key: FakeVar("")
-        for key in ("latest", "average", "minimum", "maximum", "loss", "probes")
+        for key in ("latest", "minimum", "maximum", "loss", "probes")
     }
     app._recording_active = True
     app._hko_offset = 100.0
@@ -1856,8 +1880,10 @@ def test_latency_samples_are_captured_with_a_stable_schema():
     assert len(app._record_samples) == 2
     assert all(set(sample) == expected_keys for sample in app._record_samples)
     assert app._record_samples[0]["latest"] == 12.5
+    assert app._record_samples[0]["average"] == 12.5
     assert app._record_samples[0]["ts_hko"] == "2026-11-25 07:00:00.000"
     assert app._record_samples[1]["latest"] is None
+    assert app._record_samples[1]["average"] == 12.5
     assert app._record_samples[1]["loss_rate"] == 50.0
 
 
@@ -2170,7 +2196,6 @@ def test_reset_restores_host_when_stopped_and_keeps_it_when_running():
         key: FakeVar("changed")
         for key in (
             "latest",
-            "average",
             "minimum",
             "maximum",
             "loss",
@@ -2207,7 +2232,6 @@ def test_reset_restores_host_when_stopped_and_keeps_it_when_running():
         for key, variable in app._metric_vars.items()
     } == {
         "latest": app_module.i18n.t("latency_placeholder"),
-        "average": app_module.i18n.t("latency_placeholder"),
         "minimum": app_module.i18n.t("latency_placeholder"),
         "maximum": app_module.i18n.t("latency_placeholder"),
         "loss": app_module.i18n.t("loss_placeholder"),

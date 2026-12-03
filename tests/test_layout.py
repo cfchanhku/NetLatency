@@ -19,7 +19,29 @@ def test_main_window_layout_scales_and_scrolls():
     original_scaling = float(window.root.tk.call("tk", "scaling"))
     try:
         root = window.root
-        window._metric_vars["average"].set("42.5 ms")
+        metric_keys = {"latest", "minimum", "maximum", "loss", "probes"}
+        assert set(window.metric_labels) == metric_keys
+        assert set(window.metric_value_labels) == metric_keys
+        assert len({id(label) for label in window.metric_labels.values()}) == 5
+        assert len(
+            {id(label) for label in window.metric_value_labels.values()}
+        ) == 5
+        assert len(window.metrics_frame.winfo_children()) == 5
+        assert window.metrics_heading_label.master is (
+            window.metrics_header_frame
+        )
+        assert window._pips_canvas.master is window.metrics_header_frame
+        assert window.metrics_header_frame.master is (
+            window.metrics_frame.master
+        )
+        packed_children = window.metrics_header_frame.master.pack_slaves()
+        assert packed_children.index(window.metrics_frame) == (
+            packed_children.index(window.metrics_header_frame) + 1
+        )
+        assert window.metrics_heading_label not in (
+            window.metrics_frame.winfo_children()
+        )
+        assert window._pips_canvas not in window.metrics_frame.winfo_children()
         window._running.set()
         window._start_animations()
         window._probe_path_history = [
@@ -48,6 +70,23 @@ def test_main_window_layout_scales_and_scrolls():
             probe_text = window.path_probe_text.get("1.0", "end-1c")
             assert window.root.winfo_width() == 480
             assert window.root.winfo_height() == 640
+            assert window.metrics_header_frame.winfo_ismapped()
+            assert window.metrics_heading_label.winfo_ismapped()
+            assert window._pips_canvas.winfo_ismapped()
+            header_font = app_module.tkfont.Font(
+                root=root,
+                font=app_module.ttk.Style(root).lookup(
+                    "TLabelframe.Label", "font"
+                ),
+            )
+            assert header_font.measure(
+                window.metrics_heading_label.cget("text")
+            ) <= window.metrics_heading_label.winfo_width()
+            assert (
+                window.metrics_heading_label.winfo_x()
+                + window.metrics_heading_label.winfo_width()
+                <= window._pips_canvas.winfo_x()
+            )
             assert window.path_probe_title.winfo_ismapped()
             assert window.path_probe_average.winfo_ismapped()
             assert window.path_probe_scrollbar.winfo_ismapped()
@@ -117,6 +156,7 @@ def test_main_window_layout_scales_and_scrolls():
                     window.interval_label,
                     window.reset_button,
                     window.start_button,
+                    window.metrics_header_frame,
                     window.metrics_frame,
                     window._pips_canvas,
                     window.time_prefix_label,

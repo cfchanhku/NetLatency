@@ -2,7 +2,15 @@
 
 All notable changes to this project are documented here. This project follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
-Version: 1.26.0
+Version: 1.27.0
+
+## [1.27.0] - 2026-12-03
+
+### Changed
+
+- Moved the Metrics heading and six-pip indicator above the Metrics panel.
+- Removed the Average cell from Metrics while preserving the running mean for the chart, assessment, reports, and recorded samples.
+- Reflowed the remaining five Metrics cells into a compact two-column grid.
 
 ## [1.26.0] - 2026-12-03
 

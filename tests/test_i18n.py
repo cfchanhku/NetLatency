@@ -48,6 +48,8 @@ def test_metrics_heading_uses_latency_unit_wording():
 
     assert english == "Metrics (Latency in millisecond ms)"
     assert chinese == "指標（延遲，毫秒 ms）"
+    assert "metric_average" not in i18n.TRANSLATIONS["en"]
+    assert "metric_average" not in i18n.TRANSLATIONS["zh_HK"]
     assert chinese
     assert chinese != english
     assert i18n.TRANSLATIONS["en"]["help_title"].startswith(english)

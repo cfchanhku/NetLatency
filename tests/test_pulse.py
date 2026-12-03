@@ -80,6 +80,13 @@ def test_start_retranslate_stop_restart_and_close_lifecycle(monkeypatch):
             for active in pulse.pip_states(expected_step)
         ]
 
+    def assert_only_gateway_flashes(expected_style):
+        assert app.gateway_rtt_line_label.cget("style") == expected_style
+        assert all(
+            label.cget("style") not in {"PulseOn.TLabel", "PulseOff.TLabel"}
+            for label in app.metric_value_labels.values()
+        )
+
     def run_next_tick(job_name, callback):
         job = getattr(app, job_name)
         assert job is not None
@@ -115,10 +122,14 @@ def test_start_retranslate_stop_restart_and_close_lifecycle(monkeypatch):
         assert app._flash_job is None
         assert app._pips_job is None
         assert pip_colors() == [app_module.PIP_DEFAULT_COLOR] * pulse.PIP_COUNT
-        assert app.metric_value_labels["average"].cget("style") == (
-            "PulseOn.TLabel"
-        )
-        assert app.gateway_rtt_line_label.cget("style") == "PulseOn.TLabel"
+        assert set(app.metric_value_labels) == {
+            "latest",
+            "minimum",
+            "maximum",
+            "loss",
+            "probes",
+        }
+        assert_only_gateway_flashes("PulseOn.TLabel")
         style = app_module.ttk.Style(app.root)
         assert style.lookup("PulseOn.TLabel", "foreground") == (
             app_module.PULSE_ON_COLOR
@@ -126,12 +137,11 @@ def test_start_retranslate_stop_restart_and_close_lifecycle(monkeypatch):
         assert style.lookup("PulseOff.TLabel", "foreground") == (
             app_module.PULSE_OFF_COLOR
         )
-        for label in (
-            app.metric_value_labels["average"],
-            app.gateway_rtt_line_label,
-        ):
-            font = tkfont.Font(root=app.root, font=label.cget("font"))
-            assert font.actual("weight") == "bold"
+        gateway_font = tkfont.Font(
+            root=app.root,
+            font=app.gateway_rtt_line_label.cget("font"),
+        )
+        assert gateway_font.actual("weight") == "bold"
         app.mode_var.set(report.MODE_MANUAL)
         app._host_var.set("example.com")
         app._start_monitoring()
@@ -140,17 +150,13 @@ def test_start_retranslate_stop_restart_and_close_lifecycle(monkeypatch):
         assert app._flash_job is not None
         assert app._pips_job is not None
         assert_pips(0)
-        assert app.metric_value_labels["average"].cget("style") == (
-            "PulseOn.TLabel"
+        assert_only_gateway_flashes("PulseOn.TLabel")
+        gateway_font = tkfont.Font(
+            root=app.root,
+            font=app.gateway_rtt_line_label.cget("font"),
         )
-        assert app.gateway_rtt_line_label.cget("style") == "PulseOn.TLabel"
-        for label, size in (
-            (app.metric_value_labels["average"], 10),
-            (app.gateway_rtt_line_label, 9),
-        ):
-            font = tkfont.Font(root=app.root, font=label.cget("font"))
-            assert font.actual("size") == size
-            assert font.actual("weight") == "bold"
+        assert gateway_font.actual("size") == 9
+        assert gateway_font.actual("weight") == "bold"
 
         flash_job = app._flash_job
         pips_job = app._pips_job
@@ -159,22 +165,16 @@ def test_start_retranslate_stop_restart_and_close_lifecycle(monkeypatch):
         assert app._pips_job == pips_job
 
         run_next_tick("_flash_job", app._flash_tick)
-        assert app.metric_value_labels["average"].cget("style") == (
-            "PulseOff.TLabel"
-        )
+        assert_only_gateway_flashes("PulseOff.TLabel")
         run_next_tick("_flash_job", app._flash_tick)
-        assert app.metric_value_labels["average"].cget("style") == (
-            "PulseOn.TLabel"
-        )
+        assert_only_gateway_flashes("PulseOn.TLabel")
 
         for step in range(1, 4):
             run_next_tick("_pips_job", app._pip_tick)
             assert_pips(step)
 
         run_next_tick("_flash_job", app._flash_tick)
-        assert app.metric_value_labels["average"].cget("style") == (
-            "PulseOff.TLabel"
-        )
+        assert_only_gateway_flashes("PulseOff.TLabel")
         current_pips = pip_colors()
         flash_job = app._flash_job
         pips_job = app._pips_job
@@ -185,9 +185,7 @@ def test_start_retranslate_stop_restart_and_close_lifecycle(monkeypatch):
         app._toggle_language()
         assert app._flash_job == flash_job
         assert app._pips_job == pips_job
-        assert app.metric_value_labels["average"].cget("style") == (
-            "PulseOff.TLabel"
-        )
+        assert_only_gateway_flashes("PulseOff.TLabel")
         assert pip_colors() == current_pips
         assert app.root.winfo_width() >= original_size[0]
         assert app.root.winfo_height() >= original_size[1]
@@ -200,10 +198,7 @@ def test_start_retranslate_stop_restart_and_close_lifecycle(monkeypatch):
         assert app._pips_job is None
         assert app._pip_step == 0
         assert pip_colors() == [app_module.PIP_DEFAULT_COLOR] * pulse.PIP_COUNT
-        assert app.metric_value_labels["average"].cget("style") == (
-            "PulseOn.TLabel"
-        )
-        assert app.gateway_rtt_line_label.cget("style") == "PulseOn.TLabel"
+        assert_only_gateway_flashes("PulseOn.TLabel")
         assert app._pip_step == 0
 
         app._reset()
@@ -211,9 +206,7 @@ def test_start_retranslate_stop_restart_and_close_lifecycle(monkeypatch):
         assert app._pips_job is None
         assert app._pip_step == 0
         assert pip_colors() == [app_module.PIP_DEFAULT_COLOR] * pulse.PIP_COUNT
-        assert app.metric_value_labels["average"].cget("style") == (
-            "PulseOn.TLabel"
-        )
+        assert_only_gateway_flashes("PulseOn.TLabel")
 
         app._worker_thread = None
         app._host_var.set("example.com")

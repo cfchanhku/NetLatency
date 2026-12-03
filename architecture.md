@@ -1,6 +1,6 @@
 # Architecture
 
-Version: 1.26.0
+Version: 1.27.0
 
 ## Project Overview
 
@@ -86,13 +86,13 @@ Main-body wheel input uses Windows `<MouseWheel>` deltas in 120-unit steps, macO
 
 An empty Host submission keeps the existing status-bar message and opens one modal `tk.Toplevel` with localized title, body, and a single localized OK button. The dialog is transient, non-resizable, centered over the main window, and uses `grab_set()`; repeated Start attempts raise and focus the existing dialog. Return, Escape, and the window close control dismiss it and return focus to Host. Main-window close destroys the dialog before the root.
 
-The metrics panel heading uses the existing `metrics_title` i18n key, whose name remains unchanged for stability. Its English text is “Metrics (Latency in millisecond ms)” and its Traditional Chinese text is “指標（延遲，毫秒 ms）”; the Help window title uses the same wording. `retranslate_ui()` updates labels and values without resetting the stored measurements. The Request Path panel and other content remain reachable through the main-body scrollbar when they do not fit; the chart retains its 120 px requested minimum. The Help window remains 560 × 520 px and scrollable.
+The Metrics heading and six-pip Canvas are in a content-level frame packed immediately above the empty-title Metrics `LabelFrame`; the header keeps its 4 px bottom gap, and the pips remain right-aligned. The Metrics `LabelFrame` contains only five statistic cells in a two-column grid: Latest, Min, Max, Loss rate, and Probes total/success. Probes occupies the single cell on the last row. The visible Average cell was removed, but the running mean and its chart curve, assessment, report Summary, and recorded-sample values are unchanged. The heading uses the existing `metrics_title` i18n key, whose name remains unchanged for stability. Its English text is “Metrics (Latency in millisecond ms)” and its Traditional Chinese text is “指標（延遲，毫秒 ms）”; the Help window title uses the same wording. `retranslate_ui()` updates labels and values without resetting the stored measurements. The Request Path panel and other content remain reachable through the main-body scrollbar when they do not fit; the chart retains its 120 px requested minimum. The Help window remains 560 × 520 px and scrollable.
 
 ### Animations
 
-The Average value and Gateway (Router) RTT line use the ttk `PulseOn.TLabel` and `PulseOff.TLabel` styles, which differ only by foreground color. Their widget fonts are bold at their existing sizes: 10 pt for Average and 9 pt for Gateway RTT. While running, the styles alternate between red (`#c62828`) and dark grey (`#444444`) with a 500 ms `root.after` callback. This is a 2 Hz state-change rate, deliberately below the 3 Hz photosensitivity threshold.
+Only the Gateway (Router) RTT line uses the ttk `PulseOn.TLabel` and `PulseOff.TLabel` styles, which differ only by foreground color. Its widget font remains bold at 9 pt. While running, its style alternates between red (`#c62828`) and dark grey (`#444444`) with the existing 500 ms `root.after` callback. This is a 2 Hz state-change rate, deliberately below the 3 Hz photosensitivity threshold. The running site Average remains available to the chart, assessment, report Summary, and recorded samples; it is no longer a Metrics cell and does not participate in this flash.
 
-The six bold hyphens beside the Metrics heading are text items on a 150 × 24 px Canvas, set in a bold 14 pt font derived from `self._ui_font_family()`. Their horizontal spacing is based on the measured hyphen width plus an 8 px gap, with the six-item group centered in the Canvas. The header frame is 24 px high with its existing 4 px bottom spacing. The default grey is `#999999`; active pips use brighter green `#00a000`. On every 1000 ms pip tick, all six Canvas items are set to green or grey from `pulse.pip_states(self._pip_step)`.
+The six bold hyphens beside the Metrics heading are text items on a 150 × 24 px Canvas, set in a bold 14 pt font derived from `self._ui_font_family()`. Their horizontal spacing is based on the measured hyphen width plus an 8 px gap, with the six-item group centered in the Canvas. The separate header frame is 24 px high with its 4 px bottom spacing. The default grey is `#999999`; active pips use brighter green `#00a000`. On every 1000 ms pip tick, all six Canvas items are set to green or grey from `pulse.pip_states(self._pip_step)`.
 
 By default, `pip_states()` cumulatively fills the pips and holds the all-green state for one extra step. For six pips, the seven-step cycle is:
 
@@ -265,7 +265,7 @@ The Help button opens one non-modal, transient help window. Opening it again rai
 The Help window explains nine sections in English and Hong Kong Traditional Chinese:
 
 - Latest
-- Average
+- Average (running mean for the chart and reports; not a Metrics cell)
 - Min
 - Max
 - Loss rate

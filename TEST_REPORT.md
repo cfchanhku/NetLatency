@@ -1,6 +1,6 @@
-# QA Test Report — 1.26.0
+# QA Test Report — 1.27.0
 
-**Version:** 1.26.0
+**Version:** 1.27.0
 **Date:** 2026-12-03
 
 ## Automated Results
@@ -8,19 +8,46 @@
 Compilation check: all top-level and test Python files compiled with
 `py_compile` — **PASS**.
 
-Test command: `python -m pytest tests -q` — **315 passed**.
+Test command: `python -m pytest tests -q` — latest full run: **314 passed,
+1 skipped**. The skip was `tests/test_layout.py` because Tk initialization
+raised `invalid command name "tcl_findLibrary"`; the targeted layout suite
+passed separately.
 The suite's network-related tests use mocks and do not perform live DNS, TCP,
 ICMP, NTP, subprocess, or HTTP requests.
 
 | Current release check | Result |
 |---|---|
-| Python compilation | All top-level and test modules compiled with `py_compile` |
-| Full offline test suite | 315 passed |
-| Layout regression test | Checks both languages, status visibility, chart minimum, scrollbar state, compact resize, screen bounds, cached values, and animation jobs. Tk scaling is changed after widget construction, so this is not a fresh-start DPI test. |
+| Python compilation | All 30 top-level and test modules compiled with `py_compile` |
+| Full offline test suite | 314 passed, 1 skipped (Tk initialization; see above) |
+| Targeted UI regressions | 89 passed, including both-language 480×640 layout, five unique Metrics cells, header/LabelFrame parentage and pack order, status visibility, chart minimum, scrollbar state, screen bounds, cached values, and animations |
 | Request Path and localization | Bilingual per-probe formatting, DNS snapshots, failures, averaging, history limits, reset/stop behavior, and Help/Report content are covered by automated tests |
-| Version CLI and metadata | `python -m version` prints 1.26.0; architecture/changelog consistency is checked |
+| Version CLI and metadata | `python -m version` prints 1.27.0; architecture/changelog consistency is checked |
 | Artifact naming checks | Build scripts use version-derived names; root Markdown and scripts are checked for legacy fixed artifact names |
-| Packaging | `build_win.bat` completed and verified the versioned one-file executable; a launch attempt displayed “Could not create temporary directory!” and did not reach the application UI |
+| Packaging | `build_win.bat` completed and verified `dist\NetLatency-1.27.0.exe`; the launch attempt produced a transient “Window Dialog” and no visible NetLatency window, so startup was not verified |
+
+## Metrics Block Update
+
+Widget tree before:
+
+```text
+content
+└─ metrics_frame (LabelFrame)
+   ├─ metrics_header (heading + six-pip Canvas)
+   └─ six metric cells (three rows)
+```
+
+Widget tree after:
+
+```text
+content
+├─ metrics_header_frame (heading + six-pip Canvas)
+└─ metrics_frame (LabelFrame)
+   └─ five metric cells (two columns; Probes is alone on the last row)
+```
+
+`metric_average` was removed from both i18n maps because no remaining UI or
+Help code uses that metric-label key. `metrics_title`, `help_title`, and the
+Average chart/report/sample data remain unchanged.
 
 ## Request Path Geometry
 
@@ -39,11 +66,20 @@ fit at a smaller screen size.
 
 ## Manual Checks
 
-Automated Tk layout checks and font measurements were run on Windows. The
-requested live-host `python app.py` UI check could not be completed: UI control
-in Visual Studio Code was interrupted by active user input. The packaged
-executable was built, but its launch attempt failed before the app UI opened.
-No live network measurements were collected; macOS was unavailable.
+Automated Tk layout checks ran in both languages at 480×640. A manual
+`python app.py` inspection was not completed. The packaged 1.27.0 executable
+was built, but its single launch attempt showed only a transient “Window
+Dialog”; no NetLatency window became available for visual inspection. No live
+network measurements were collected; macOS was unavailable.
+
+### Metrics panel
+
+| Check | Result |
+|---|---|
+| Header and pips | Content-level header frame is immediately before `metrics_frame`; heading and Canvas are outside the LabelFrame |
+| Metric cells | Latest, Min, Max, Loss rate, and Probes each appear once; the LabelFrame contains five cells with no skipped grid row |
+| Average behavior | The Average cell is absent; the internal mean remains in the chart, assessment, report Summary, and recorded samples |
+| Flash | Automated pulse test verifies only Gateway RTT receives `PulseOn.TLabel` / `PulseOff.TLabel`; timer and pip lifecycle tests remain green |
 
 ### Request Path panel
 
@@ -117,7 +153,7 @@ No live network measurements were collected; macOS was unavailable.
 - macOS was not visually verified; native Aqua label and scrollbar rendering
   may differ from the Windows Tk theme.
 - The packaged one-file executable build completed, but a launch attempt
-  stopped at PyInstaller's “Could not create temporary directory!” error;
+  produced a transient “Window Dialog” and no visible NetLatency window;
   app UI behavior from that binary remains unverified.
 - On macOS, the native Aqua theme may ignore ttk `fieldbackground`. In that
   case, the visible indicator is the 2 px yellow Frame halo around the field,
@@ -168,4 +204,4 @@ No live network measurements were collected; macOS was unavailable.
 ## Version Consistency
 
 `version.py`, the `Version:` header in `architecture.md`, and the
-`changelog.md` release entry all specify **1.26.0**.
+`changelog.md` release entry all specify **1.27.0**.
