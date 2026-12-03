@@ -129,6 +129,13 @@ class LatencyApp:
             "PathTotal.TLabel",
             font=self._ui_font(9, "bold"),
         )
+        clock_font = self._ui_font(10, "bold")
+        style.configure("ClockLabel.TLabel", font=clock_font)
+        style.configure(
+            "ClockValue.TLabel",
+            font=clock_font,
+            foreground=PULSE_ON_COLOR,
+        )
         for widget_class in ("TEntry", "TCombobox"):
             style.configure(
                 f"HostActive.{widget_class}",
@@ -392,8 +399,83 @@ class LatencyApp:
         )
         self.start_button.grid(row=0, column=1, sticky="ew")
 
+        time_panel = ttk.Frame(content)
+        time_panel.pack(anchor="w", pady=(10, 2))
+        self.time_prefix_label = ttk.Label(
+            time_panel, text="", style="ClockLabel.TLabel"
+        )
+        self.time_prefix_label.pack(side="left")
+        self.time_value_label = ttk.Label(
+            time_panel,
+            textvariable=self._time_value_var,
+            style="ClockValue.TLabel",
+        )
+        self.time_value_label.pack(side="left", padx=(4, 0))
+
+        self.path_frame = ttk.LabelFrame(
+            content,
+            text="",
+            padding=(4, 0),
+        )
+        self.path_frame.pack(fill="x", pady=(10, 0))
+        self.path_frame.columnconfigure(0, weight=1)
+        self.path_probe_title = ttk.Label(
+            self.path_frame,
+            textvariable=self._path_probe_title_var,
+            anchor="w",
+            font=self._ui_font(9, "bold"),
+            wraplength=430,
+        )
+        self.path_probe_title.grid(row=0, column=0, sticky="ew", pady=(2, 0))
+        path_probe_frame = ttk.Frame(self.path_frame)
+        path_probe_frame.grid(
+            row=1,
+            column=0,
+            sticky="ew",
+        )
+        path_probe_frame.columnconfigure(0, weight=1)
+        self.path_probe_text = tk.Text(
+            path_probe_frame,
+            height=5,
+            width=1,
+            wrap="none",
+            font=self._ui_font(9),
+            background="#f0f0f0",
+            foreground="#202020",
+            relief="flat",
+            borderwidth=0,
+            highlightthickness=0,
+            padx=0,
+            pady=0,
+            takefocus=True,
+            state="disabled",
+        )
+        self.path_probe_text.grid(row=0, column=0, sticky="ew")
+        self.path_probe_scrollbar = ttk.Scrollbar(
+            path_probe_frame,
+            orient="vertical",
+            command=self.path_probe_text.yview,
+        )
+        self.path_probe_scrollbar.grid(row=0, column=1, sticky="ns")
+        self.path_probe_text.configure(
+            yscrollcommand=self.path_probe_scrollbar.set
+        )
+        self.path_probe_average = ttk.Label(
+            self.path_frame,
+            textvariable=self._path_probe_average_var,
+            anchor="w",
+            style="PathTotal.TLabel",
+            wraplength=420,
+        )
+        self.path_probe_average.grid(
+            row=2,
+            column=0,
+            sticky="ew",
+            pady=(0, 2),
+        )
+
         self.metrics_header_frame = ttk.Frame(content)
-        self.metrics_header_frame.pack(fill="x", pady=(0, 4))
+        self.metrics_header_frame.pack(fill="x", pady=(10, 0))
         self.metrics_heading_label = ttk.Label(
             self.metrics_header_frame, text="", style="TLabelframe.Label"
         )
@@ -461,15 +543,6 @@ class LatencyApp:
         self.metrics_frame.columnconfigure(0, weight=1)
         self.metrics_frame.columnconfigure(1, weight=1)
 
-        time_panel = ttk.Frame(content)
-        time_panel.pack(anchor="w", pady=(0, 2))
-        self.time_prefix_label = ttk.Label(time_panel, text="")
-        self.time_prefix_label.pack(side="left")
-        self.time_value_label = ttk.Label(
-            time_panel, textvariable=self._time_value_var
-        )
-        self.time_value_label.pack(side="left", padx=(4, 0))
-
         self.lan_frame = ttk.LabelFrame(content, text="", padding=(6, 1))
         self.lan_frame.pack(fill="x", pady=(0, 2))
         self.lan_frame.columnconfigure(0, weight=1)
@@ -488,67 +561,6 @@ class LatencyApp:
             font=self._ui_font(9, "bold"),
         )
         self.gateway_rtt_line_label.grid(row=1, column=0, sticky="w")
-        self.path_frame = ttk.LabelFrame(
-            content,
-            text="",
-            padding=(4, 0),
-        )
-        self.path_frame.pack(fill="x", pady=(0, 0))
-        self.path_frame.columnconfigure(0, weight=1)
-        self.path_probe_title = ttk.Label(
-            self.path_frame,
-            textvariable=self._path_probe_title_var,
-            anchor="w",
-            font=self._ui_font(9, "bold"),
-            wraplength=430,
-        )
-        self.path_probe_title.grid(row=0, column=0, sticky="ew", pady=(2, 0))
-        path_probe_frame = ttk.Frame(self.path_frame)
-        path_probe_frame.grid(
-            row=1,
-            column=0,
-            sticky="ew",
-        )
-        path_probe_frame.columnconfigure(0, weight=1)
-        self.path_probe_text = tk.Text(
-            path_probe_frame,
-            height=5,
-            width=1,
-            wrap="none",
-            font=self._ui_font(9),
-            background="#f0f0f0",
-            foreground="#202020",
-            relief="flat",
-            borderwidth=0,
-            highlightthickness=0,
-            padx=0,
-            pady=0,
-            takefocus=True,
-            state="disabled",
-        )
-        self.path_probe_text.grid(row=0, column=0, sticky="ew")
-        self.path_probe_scrollbar = ttk.Scrollbar(
-            path_probe_frame,
-            orient="vertical",
-            command=self.path_probe_text.yview,
-        )
-        self.path_probe_scrollbar.grid(row=0, column=1, sticky="ns")
-        self.path_probe_text.configure(
-            yscrollcommand=self.path_probe_scrollbar.set
-        )
-        self.path_probe_average = ttk.Label(
-            self.path_frame,
-            textvariable=self._path_probe_average_var,
-            anchor="w",
-            style="PathTotal.TLabel",
-            wraplength=420,
-        )
-        self.path_probe_average.grid(
-            row=2,
-            column=0,
-            sticky="ew",
-            pady=(0, 2),
-        )
         self.verdict_label = ttk.Label(
             content,
             textvariable=self._verdict_var,
@@ -797,6 +809,13 @@ class LatencyApp:
             "TSpinbox",
         ):
             style.configure(style_name, font=font)
+        clock_font = self._ui_font(10, "bold")
+        style.configure("ClockLabel.TLabel", font=clock_font)
+        style.configure(
+            "ClockValue.TLabel",
+            font=clock_font,
+            foreground=PULSE_ON_COLOR,
+        )
         style.configure(
             "Small.TButton", font=self._ui_font(9), padding=(6, 2)
         )
@@ -1836,6 +1855,7 @@ class LatencyApp:
             ("help_loss_title", "help_loss_body"),
             ("help_probes_title", "help_probes_body"),
             ("help_together_title", "help_together_body"),
+            ("help_time_title", "help_time_body"),
             ("help_request_path_title", "help_request_path_body"),
         )
         family = self._ui_font()[0]

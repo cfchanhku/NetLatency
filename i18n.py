@@ -104,8 +104,10 @@ TRANSLATIONS: dict[str, dict[str, str]] = {
         "help_average_title": "Average",
         "help_average_body": (
             "The arithmetic mean of successful probes since Start or Reset. "
-            "It is the most stable indicator of typical connection quality, "
-            "but remains sensitive to unusually high or low outliers."
+            "It is drawn on the chart and included in reports, not shown in "
+            "the Metrics box. It is the most stable indicator of typical "
+            "connection quality, but remains sensitive to unusually high or "
+            "low outliers."
         ),
         "help_min_title": "Min",
         "help_min_body": (
@@ -141,6 +143,12 @@ TRANSLATIONS: dict[str, dict[str, str]] = {
             "Reliability: Loss rate and Probes\n"
             "For the 7:00 AM scenario, reliability and stability matter more "
             "than raw speed."
+        ),
+        "help_time_title": "Atomic Clock (HK Observatory)",
+        "help_time_body": (
+            "The bold red time value is visual emphasis only; its colour does "
+            "not indicate synchronization health. Check the status bar for "
+            "NTP synchronization status."
         ),
         "help_request_path_title": "Request Path",
         "help_request_path_body": (
@@ -375,7 +383,7 @@ TRANSLATIONS: dict[str, dict[str, str]] = {
         "report_traceroute_header": "Traceroute to {target}",
         "report_via_ssdp": "(via SSDP)",
         "report_via_http": "(via HTTP)",
-        "hko_time_prefix": "HK Observatory Time: ",
+        "hko_time_prefix": "Atomic Clock (HK Observatory): ",
         "time_sync_failed_prefix": "Time sync failed: ",
         "status_ready": "Ready",
         "status_monitoring": "Monitoring {host}:{port}",
@@ -503,9 +511,9 @@ TRANSLATIONS: dict[str, dict[str, str]] = {
         "help_average_title": "平均",
         "help_average_body": (
             "這是由開始監察或重設起，所有成功探測結果的算術平均值。它是"
-            "反映一般連線質素最穩定的指標。樣本數增加有助看清整體趨勢，但"
-            "仍容易受特別高或低的離群值影響，因此可配合最高值及最低值判斷"
-            "整體波動。"
+            "繪於圖表並列入報告，但不會顯示在指標方格內。它是反映一般連線"
+            "質素最穩定的指標。樣本數增加有助看清整體趨勢，但仍容易受特別"
+            "高或低的離群值影響，因此可配合最高值及最低值判斷整體波動。"
         ),
         "help_min_title": "最低",
         "help_min_body": (
@@ -538,6 +546,13 @@ TRANSLATIONS: dict[str, dict[str, str]] = {
             "可靠性：遺失率及探測次數\n"
             "在早上 7:00 的情況下，可靠性與穩定性比單純速度更重要，"
             "應優先留意這兩方面。"
+        ),
+        "help_time_title": "原子鐘（香港天文台）",
+        "help_time_body": (
+            "此時間顯示以「原子鐘（香港天文台）」為標題。時間數值以粗體紅色"
+            "呈現，只作視覺強調，不代表 NTP 同步健康狀態、準確度或失敗警示。"
+            "請查看狀態列了解最近一次 NTP 同步及其狀態；停止監察後，時間會"
+            "保留最後顯示值。"
         ),
         "help_request_path_title": "請求路徑",
         "help_request_path_body": (
@@ -731,7 +746,7 @@ TRANSLATIONS: dict[str, dict[str, str]] = {
         "report_traceroute_header": "路由追蹤至 {target}",
         "report_via_ssdp": "（透過 SSDP）",
         "report_via_http": "（透過 HTTP）",
-        "hko_time_prefix": "香港天文台時間：",
+        "hko_time_prefix": "原子鐘（香港天文台）：",
         "time_sync_failed_prefix": "時間同步失敗：",
         "status_ready": "就緒",
         "status_monitoring": "正在監察 {host}:{port}",

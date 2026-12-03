@@ -1,6 +1,6 @@
-# QA Test Report — 1.27.0
+# QA Test Report — 1.28.0
 
-**Version:** 1.27.0
+**Version:** 1.28.0
 **Date:** 2026-12-03
 
 ## Automated Results
@@ -8,22 +8,22 @@
 Compilation check: all top-level and test Python files compiled with
 `py_compile` — **PASS**.
 
-Test command: `python -m pytest tests -q` — latest full run: **314 passed,
-1 skipped**. The skip was `tests/test_layout.py` because Tk initialization
-raised `invalid command name "tcl_findLibrary"`; the targeted layout suite
-passed separately.
+Test command: `python -m pytest tests -q -rs` — latest full run: **315 passed,
+1 skipped**. The Tk-dependent test in `tests/test_pulse.py` skipped because
+this Python installation could not load its Tk runtime files. The focused
+layout run completed with **2 passed**.
 The suite's network-related tests use mocks and do not perform live DNS, TCP,
 ICMP, NTP, subprocess, or HTTP requests.
 
 | Current release check | Result |
 |---|---|
-| Python compilation | All 30 top-level and test modules compiled with `py_compile` |
-| Full offline test suite | 314 passed, 1 skipped (Tk initialization; see above) |
-| Targeted UI regressions | 89 passed, including both-language 480×640 layout, five unique Metrics cells, header/LabelFrame parentage and pack order, status visibility, chart minimum, scrollbar state, screen bounds, cached values, and animations |
+| Python compilation | All top-level and test Python modules compiled with `py_compile` |
+| Full offline test suite | 315 passed, 1 skipped (`tests/test_pulse.py` could not load Tk runtime files; see above) |
+| Targeted UI regressions | `python -m pytest tests/test_layout.py -q`: 2 passed, including both-language initial-fit, vertical-gap, 480×640 clock-style/width, packed-order, and scrolling checks |
 | Request Path and localization | Bilingual per-probe formatting, DNS snapshots, failures, averaging, history limits, reset/stop behavior, and Help/Report content are covered by automated tests |
-| Version CLI and metadata | `python -m version` prints 1.27.0; architecture/changelog consistency is checked |
+| Version CLI and metadata | `python -m version` prints 1.28.0; architecture/changelog consistency is checked |
 | Artifact naming checks | Build scripts use version-derived names; root Markdown and scripts are checked for legacy fixed artifact names |
-| Packaging | `build_win.bat` completed and verified `dist\NetLatency-1.27.0.exe`; the launch attempt produced a transient “Window Dialog” and no visible NetLatency window, so startup was not verified |
+| Packaging | Not verified: permission to run `build_win.bat` was denied; no 1.28.0 executable was produced or launched |
 
 ## Metrics Block Update
 
@@ -49,6 +49,37 @@ content
 Help code uses that metric-label key. `metrics_title`, `help_title`, and the
 Average chart/report/sample data remain unchanged.
 
+The Metrics box now begins with Latest at row 0, column 0. Automated layout
+checks confirm that it contains only Latest, Min, Max, Loss rate, and Probes.
+
+## Default Window Auto-Fit
+
+The spacing change was measured on a 1900×1000 px usable screen. Required and
+actual startup sizes matched in both languages; the body scrollbar remained
+hidden and the time panel, Request Path list, Metrics heading and box, Local
+Network, verdict, chart, and status bar were all mapped.
+
+| Language | Before required / actual | After required / actual | Usable screen | Body scrollbar |
+|---|---:|---:|---:|---|
+| English | 452×694 / 452×694 px | 452×720 / 452×720 px | 1900×1000 px | Hidden |
+| Traditional Chinese | 428×716 / 428×716 px | 428×742 / 428×742 px | 1900×1000 px | Hidden |
+
+The initial fit remains content-based and capped by `_screen_usable_size()`.
+When the required size exceeds the usable display, the existing body scrollbar
+continues to provide access to the full content.
+
+## Vertical Rhythm Update
+
+| Packed container | Before `pady` | After `pady` | Measured gap after it |
+|---|---:|---:|---:|
+| `time_panel` | `(0, 2)` | `(10, 2)` | Buttons → clock: 12 px |
+| `path_frame` | `(0, 0)` | `(10, 0)` | Clock → Request Path: 12 px |
+| `metrics_header_frame` | `(0, 4)` | `(10, 0)` | Request Path → Metrics heading: 10 px |
+| `metrics_frame` | `(0, 4)` | `(0, 4)` | Metrics heading → box: 0 px |
+
+The layout test asserts at least 8 px above each of the first three sections
+and at most 1 px between the Metrics heading and box.
+
 ## Request Path Geometry
 
 The 480×640 checks used eight stored sample lines in each language. These are
@@ -64,22 +95,68 @@ Both longest lines fit within the 430 px target. The five-line list scrolls to
 the newest entry; the main body remains scrollable when the whole window cannot
 fit at a smaller screen size.
 
+## Clock and Panel Reorder
+
+The verified packed order is `button_row` → `time_panel` → `path_frame` →
+`metrics_header_frame` → `metrics_frame` → `lan_frame` → `verdict_label` →
+`chart_canvas`. The test checks both the packed order and the actual
+`winfo_children()` order, and confirms that no widget is packed twice.
+
+The stable `hko_time_prefix` key renders as “Atomic Clock (HK Observatory): ”
+in English and “原子鐘（香港天文台）：” in Traditional Chinese. Clock labels
+use `ClockLabel.TLabel` and `ClockValue.TLabel`: both are bold 10-point styles,
+and the timestamp stays `#c62828` in every state. The existing clock value
+formatting and 100 ms update behavior are unchanged.
+
+At 480×640, the bold clock prefix and a full 23-character timestamp measure
+as follows. The four-pixel inter-label gap is included in the combined width;
+both languages fit on one line with no clipping. `_update_wraplengths()` still
+includes both clock labels.
+
+| Language | Prefix | Timestamp | Combined | Available | Panel height |
+|---|---:|---:|---:|---:|---:|
+| English | 201 px | 143 px | 348 px | 356 px | 20 px |
+| Traditional Chinese | 143 px | 160 px | 307 px | 315 px | 21 px |
+
+At 480×640, these are the measured widget heights in pixels:
+
+| Language | Clock panel (prefix/value) | Request Path | Metrics heading | Metrics box | Local Network | Verdict | Chart | Status |
+|---|---:|---:|---:|---:|---:|---:|---:|---:|
+| English | 20 (20/20) | 141 | 24 | 100 | 64 | 19 | 122 | 24 |
+| Traditional Chinese | 21 (21/21) | 148 | 24 | 104 | 66 | 20 | 122 | 25 |
+
+Both-language layout tests confirm the clock, Request Path heading/list/average,
+verdict, chart, and status bar remain visible without clipping at this size.
+
+The localized Help section uses the title “Atomic Clock (HK Observatory)” /
+“原子鐘（香港天文台）”. Its body describes the bold red timestamp as visual
+emphasis only and directs users to the status bar for NTP status.
+
 ## Manual Checks
 
-Automated Tk layout checks ran in both languages at 480×640. A manual
-`python app.py` inspection was not completed. The packaged 1.27.0 executable
-was built, but its single launch attempt showed only a transient “Window
-Dialog”; no NetLatency window became available for visual inspection. No live
-network measurements were collected; macOS was unavailable.
+Automated Tk layout checks ran in both languages. The source app briefly
+opened, but its window became untargetable before visual inspection. The
+Windows build command was denied, so no 1.28.0 executable was produced or
+launched. No live network measurements were collected; macOS was unavailable.
 
 ### Metrics panel
 
 | Check | Result |
 |---|---|
-| Header and pips | Content-level header frame is immediately before `metrics_frame`; heading and Canvas are outside the LabelFrame |
-| Metric cells | Latest, Min, Max, Loss rate, and Probes each appear once; the LabelFrame contains five cells with no skipped grid row |
-| Average behavior | The Average cell is absent; the internal mean remains in the chart, assessment, report Summary, and recorded samples |
-| Flash | Automated pulse test verifies only Gateway RTT receives `PulseOn.TLabel` / `PulseOff.TLabel`; timer and pip lifecycle tests remain green |
+| Section order | Automated `pack_slaves()` and `winfo_children()` checks confirm Reset/Start → Atomic Clock → Request Path → Metrics heading/pips → Metrics box → Local Network → verdict → chart; manual visual check not completed |
+| Default auto-fit | Both languages fit at the measured normal desktop size with no body scrollbar; all content children and status are mapped |
+| Heading and pips | The heading and Canvas are in the separate content-level frame directly above the Metrics box; the layout test verifies their parentage |
+| Metric cells | Five cells only; Latest is the first cell at row 0, column 0 |
+| Average behavior | No Average label/value in the Metrics box; the running mean remains on the chart and in the assessment and reports |
+| Flash and pips | Automated pulse tests verify that only Gateway RTT uses the flash styles and that the pips follow their timer lifecycle; visual animation check not completed |
+| Atomic Clock wording | English and Traditional Chinese labels are asserted by i18n tests; visual inspection not completed |
+| Clock styling | Automated tests resolve both labels as bold 10 pt and the value as `#c62828`; visual rendering not inspected |
+| Clock tick | Existing clock tests passed; visual ticking was not verified |
+| Vertical rhythm | Tk layout assertions verify at least 8 px above the clock, Request Path, and Metrics heading, and 0 px between heading and box |
+| Default startup | Both-language measurements show all sections mapped with no body scrollbar when usable screen space permits |
+| Resize and scrolling | Automated small-viewport checks verify the scrollbar appears and the body scroll region covers the content; manual resize/wheel check not completed |
+| 480×640 fit | Isolated Tk layout test passed in English and Traditional Chinese with the expected content visible and chart at least 120 px high; no manual screenshot check |
+| Windows executable | Not verified: `build_win.bat` was denied; the executable was not launched |
 
 ### Request Path panel
 
@@ -91,8 +168,8 @@ network measurements were collected; macOS was unavailable.
 | Language toggle | Automated checks rebuild both languages without duplicating lines or changing snapshots |
 | Stop / Reset | Automated state check verifies Stop retains entries and Reset clears history, count, and average |
 | Average | Unit/report tests verify arithmetic mean of usable values only and localized unavailable output |
-| Help and report | Both languages explain the formula, DNS caching/refresh, failure exclusion, and distinction from RTT Average; reports contain count/average but not the UI history |
-| Live-host checklist | Not completed; `python app.py` could not be driven because the UI automation was interrupted |
+| Help and report | Both languages explain the path formula, DNS caching/refresh, failure exclusion, RTT Average distinction, and cosmetic red clock emphasis; reports contain count/average but not the UI history |
+| Live-host checklist | Not completed; the source app window became untargetable before visual inspection |
 
 ### Per-run diagnostics
 
@@ -107,8 +184,8 @@ network measurements were collected; macOS was unavailable.
 - **Programmatically verified:** the scrollable five-line Request Path list
   fits at 480×640 in English and Traditional Chinese, and the chart retains
   122 px in the measured layout.
-- **Not manually verified:** a live host run, due to the UI-control
-  interruption and packaged executable startup error recorded above.
+- **Not manually verified:** a live host run or packaged executable startup;
+  the build command was denied and the source app window became untargetable.
 
 ### Host active indicator
 
@@ -144,6 +221,10 @@ network measurements were collected; macOS was unavailable.
 
 ## Known Limitations
 
+- The running Average is intentionally absent from the Metrics box; its chart line and report Summary remain available.
+- The red clock value is cosmetic emphasis only; NTP health is reported in the status bar. Very small screens still use the body scrollbar.
+- The 1.28.0 Windows build and executable launch were not verified because permission to run `build_win.bat` was denied; the existing 1.27.0 artifact was left untouched.
+- Visual inspection of the source app and packaged executable, including both-language rendering, clock ticking, and resize/wheel scrolling, remains incomplete. The source app window became untargetable before inspection.
 - Windows validation used programmatic Tk geometry checks rather than manual
   visual inspection or changing the physical display scaling setting.
 - At the 320 px minimum width, some non-wrapping control and metric-value text
@@ -152,9 +233,6 @@ network measurements were collected; macOS was unavailable.
   free from clipping at other screen sizes or native DPI configurations.
 - macOS was not visually verified; native Aqua label and scrollbar rendering
   may differ from the Windows Tk theme.
-- The packaged one-file executable build completed, but a launch attempt
-  produced a transient “Window Dialog” and no visible NetLatency window;
-  app UI behavior from that binary remains unverified.
 - On macOS, the native Aqua theme may ignore ttk `fieldbackground`. In that
   case, the visible indicator is the 2 px yellow Frame halo around the field,
   rather than a full-field fill. This is by design, not a defect. The halo
@@ -204,4 +282,4 @@ network measurements were collected; macOS was unavailable.
 ## Version Consistency
 
 `version.py`, the `Version:` header in `architecture.md`, and the
-`changelog.md` release entry all specify **1.27.0**.
+`changelog.md` release entry all specify **1.28.0**.

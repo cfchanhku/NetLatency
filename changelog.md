@@ -2,15 +2,29 @@
 
 All notable changes to this project are documented here. This project follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
-Version: 1.27.0
+Version: 1.28.0
+
+## [1.28.0] - 2026-12-03
+
+### Changed
+
+- Initial auto-fit now avoids a body scrollbar when all content fits the usable desktop screen, while retaining screen-bounded sizing and scrolling for smaller viewports.
+- Renamed the clock section “Atomic Clock (HK Observatory)”; its label is bold and its bold red time value is visual emphasis only.
+- Added vertical spacing above the Atomic Clock, Request Path, and Metrics sections; the Metrics heading now sits directly on its box.
+- Startup sizing fits all sections without scrolling when the usable screen permits, with the body scrollbar retained as the fallback.
 
 ## [1.27.0] - 2026-12-03
 
 ### Changed
 
-- Moved the Metrics heading and six-pip indicator above the Metrics panel.
-- Removed the Average cell from Metrics while preserving the running mean for the chart, assessment, reports, and recorded samples.
+- Moved the Metrics heading and six-pip indicator outside and above the Metrics box.
+- Renamed the HK Observatory time section to “Atomic Clock (HK Observatory Time)” and moved it under the Reset/Start buttons.
+- Moved Request Path above the Metrics box.
 - Reflowed the remaining five Metrics cells into a compact two-column grid.
+
+### Removed
+
+- Removed the Average label and value from the Metrics box; the running average remains on the chart and in the assessment and reports.
 
 ## [1.26.0] - 2026-12-03
 

@@ -164,8 +164,8 @@ def test_hko_time_prefix_uses_observatory_name_in_both_languages():
     english = i18n.TRANSLATIONS["en"]["hko_time_prefix"]
     chinese = i18n.TRANSLATIONS["zh_HK"]["hko_time_prefix"]
 
-    assert english.startswith("HK Observatory Time")
-    assert chinese == "香港天文台時間："
+    assert english == "Atomic Clock (HK Observatory): "
+    assert chinese == "原子鐘（香港天文台）："
     assert chinese
     assert chinese != english
 
@@ -323,6 +323,8 @@ def test_help_translation_keys_exist_and_are_nonempty():
         "help_probes_body",
         "help_together_title",
         "help_together_body",
+        "help_time_title",
+        "help_time_body",
         "help_request_path_title",
         "help_request_path_body",
         "help_caveat_title",
@@ -393,6 +395,14 @@ def test_help_bodies_are_substantive():
         for key, value in language.items():
             if key.startswith("help_") and key.endswith("_body"):
                 assert len(value) > 80
+
+    english_average = i18n.TRANSLATIONS["en"]["help_average_body"]
+    assert "drawn on the chart and included in reports" in english_average
+    assert "not shown in the Metrics box" in english_average
+
+    chinese_average = i18n.TRANSLATIONS["zh_HK"]["help_average_body"]
+    assert "繪於圖表並列入報告" in chinese_average
+    assert "不會顯示在指標方格內" in chinese_average
 
     english = i18n.TRANSLATIONS["en"]["help_request_path_body"]
     assert "DNS lookup duration + site TCP RTT/2" in english

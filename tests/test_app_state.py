@@ -1134,7 +1134,9 @@ def test_host_entry_single_click_sets_focus_and_accepts_typing():
             == app_module.HOST_ACTIVE_COLOR
         )
         app._toggle_language()
-        assert app.time_prefix_label.cget("text") == "香港天文台時間："
+        assert app.time_prefix_label.cget("text") == (
+            "原子鐘（香港天文台）："
+        )
         assert app._host_var.get() == "10.0.0.1"
         assert (
             app._host_highlight_frame.cget("background")

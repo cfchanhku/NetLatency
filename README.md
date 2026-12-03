@@ -2,6 +2,16 @@
 
 A personal desktop network latency monitor for a public booking website. It measures site TCP latency, reports DNS and router-to-site path diagnostics, and displays Hong Kong Observatory time via NTP. It does not automate bookings or improve booking success rates.
 
+Below the header, mode, and host/interval controls, the main window places
+Reset/Start, **Atomic Clock (HK Observatory)**, Request Path, the Metrics
+heading and pips, the Metrics box, Local Network, the assessment, the chart,
+and Help/status. The running Average is drawn on the chart and included in
+reports, not shown in the Metrics box.
+
+The clock caption and time value are bold; red is visual emphasis only, not a
+time-sync health indicator. A clear line of space precedes the clock, Request
+Path, and Metrics heading, while the Metrics heading sits directly on its box.
+
 The visible Request Path panel includes:
 
 - **Click -> Router:** time from Start to the first router-probe reply.
@@ -40,7 +50,9 @@ python app.py
 
 At startup, the main window sizes itself from the current language's measured
 content and the usable screen area. On small or high-DPI displays, scroll the
-main body vertically to reach its panels; the status bar occupies a separate
+main body vertically to reach its panels when the usable screen cannot fit
+the content. On a normal desktop, the body scrollbar stays hidden when the
+auto-fitted window can show every panel. The status bar occupies a separate
 fixed row and stays visible while the body scrolls.
 
 ## Build

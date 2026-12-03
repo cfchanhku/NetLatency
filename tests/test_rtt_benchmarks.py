@@ -72,6 +72,9 @@ def test_help_renders_rtt_benchmarks_when_tk_is_available():
         app.root = root
         app._render_help_text(widget)
         help_text = widget.get("1.0", "end")
+        assert i18n.t("help_time_title") in help_text
+        assert i18n.t("help_time_body") in help_text
+        assert "visual emphasis only" in help_text
         assert i18n.t("help_request_path_title") in help_text
         assert i18n.t("help_request_path_body") in help_text
         assert "RTT_wan = RTT_site - RTT_router" in help_text
@@ -87,6 +90,9 @@ def test_help_renders_rtt_benchmarks_when_tk_is_available():
         i18n.set_language("zh_HK")
         app._render_help_text(widget)
         help_text = widget.get("1.0", "end")
+        assert i18n.t("help_time_title") in help_text
+        assert i18n.t("help_time_body") in help_text
+        assert "只作視覺強調" in help_text
         assert i18n.t("help_request_path_title") in help_text
         assert i18n.t("help_request_path_body") in help_text
         assert "RTT_wan = RTT_site - RTT_router" in help_text
