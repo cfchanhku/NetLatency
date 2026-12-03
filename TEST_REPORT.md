@@ -1,29 +1,55 @@
-# QA Test Report — 1.28.0
+# QA Test Report — 1.29.0
 
-**Version:** 1.28.0
-**Date:** 2026-12-03
+**Version:** 1.29.0
+**Date:** 2026-12-04
 
 ## Automated Results
 
-Compilation check: all top-level and test Python files compiled with
-`py_compile` — **PASS**.
+Compilation command:
+`.venv/bin/python -m py_compile app.py i18n.py version.py tests/test_layout.py tests/test_app_state.py`
+— **PASS** (exit 0).
 
-Test command: `python -m pytest tests -q -rs` — latest full run: **315 passed,
-1 skipped**. The Tk-dependent test in `tests/test_pulse.py` skipped because
-this Python installation could not load its Tk runtime files. The focused
-layout run completed with **2 passed**.
-The suite's network-related tests use mocks and do not perform live DNS, TCP,
-ICMP, NTP, subprocess, or HTTP requests.
+Full test command: `.venv/bin/python -m pytest tests -q -rs` — **316 passed**
+in 4.59 s, with no skips.
+
+Focused layout command:
+`.venv/bin/python -m pytest tests/test_layout.py -q -rs` — **2 passed** in
+2.70 s.
+
+Version command: `.venv/bin/python -m version` printed `1.29.0`.
+The suite's network-related tests use mocks; no live network measurements
+were performed.
 
 | Current release check | Result |
 |---|---|
-| Python compilation | All top-level and test Python modules compiled with `py_compile` |
-| Full offline test suite | 315 passed, 1 skipped (`tests/test_pulse.py` could not load Tk runtime files; see above) |
-| Targeted UI regressions | `python -m pytest tests/test_layout.py -q`: 2 passed, including both-language initial-fit, vertical-gap, 480×640 clock-style/width, packed-order, and scrolling checks |
+| Python compilation | The requested `py_compile` command passed |
+| Full test suite | 316 passed in 4.59 s; no tests skipped |
+| Targeted UI regressions | 2 passed in 2.70 s, covering both-language initial-fit, vertical gaps, 480×640 clock-style/width, packed order, and scrolling |
 | Request Path and localization | Bilingual per-probe formatting, DNS snapshots, failures, averaging, history limits, reset/stop behavior, and Help/Report content are covered by automated tests |
-| Version CLI and metadata | `python -m version` prints 1.28.0; architecture/changelog consistency is checked |
+| Version CLI and metadata | `.venv/bin/python -m version` prints 1.29.0; architecture/changelog consistency is checked |
 | Artifact naming checks | Build scripts use version-derived names; root Markdown and scripts are checked for legacy fixed artifact names |
-| Packaging | Not verified: permission to run `build_win.bat` was denied; no 1.28.0 executable was produced or launched |
+| Packaging | Not run; this task prohibited packaging builds |
+
+## Request Path Contrast and Section Spacing
+
+The offline Tk geometry diagnostic instantiated `LatencyApp`, called
+`root.update()`, and mocked gateway discovery. At Tk scaling 1.333, the
+Request Path Text colors changed from background `#f0f0f0` / foreground
+`#202020` to background `#000000` / foreground `#00FF00` in both languages.
+
+| Measurement | Before (English) | After (English) | After (Traditional Chinese) |
+|---|---:|---:|---:|
+| Heading-label widget bottom to Metrics box top | 4 px | 4 px | 3 px |
+| Metrics header-frame bottom to Metrics box top | 0 px | 0 px | 0 px |
+| First metric-cell top offset inside Metrics box | 28 px | 8 px | 8 px |
+| Metrics box bottom to Local Network top | 4 px | 10 px | 10 px |
+
+The small 3–4 px label-widget remainder is from the unchanged 24 px pip
+Canvas; the header-frame-to-box gap is zero, and the empty-label strip is
+removed. The first metric cell is now within 10 px of the box top in both
+languages. The bordered `ttk.Frame` retains 5 px padding, a 2 px border and
+groove relief; the active `TFrame` layout includes its `Frame.border` element.
+The layout tests check the border configuration and both-language spacing.
 
 ## Metrics Block Update
 
@@ -41,7 +67,7 @@ Widget tree after:
 ```text
 content
 ├─ metrics_header_frame (heading + six-pip Canvas)
-└─ metrics_frame (LabelFrame)
+└─ metrics_frame (bordered ttk.Frame with 5 px padding)
    └─ five metric cells (two columns; Probes is alone on the last row)
 ```
 
@@ -54,19 +80,20 @@ checks confirm that it contains only Latest, Min, Max, Loss rate, and Probes.
 
 ## Default Window Auto-Fit
 
-The spacing change was measured on a 1900×1000 px usable screen. Required and
-actual startup sizes matched in both languages; the body scrollbar remained
-hidden and the time panel, Request Path list, Metrics heading and box, Local
-Network, verdict, chart, and status bar were all mapped.
+The current run used a 1440×932 px screen and a 1420×821 px usable area.
+Required and actual startup sizes matched in both languages; the body
+scrollbar remained hidden.
 
-| Language | Before required / actual | After required / actual | Usable screen | Body scrollbar |
+| Language | Required / actual | Usable area | Body scrollbar |
 |---|---:|---:|---:|---|
-| English | 452×694 / 452×694 px | 452×720 / 452×720 px | 1900×1000 px | Hidden |
-| Traditional Chinese | 428×716 / 428×716 px | 428×742 / 428×742 px | 1900×1000 px | Hidden |
+| English | 494×710 / 494×710 px | 1420×821 px | Hidden |
+| Traditional Chinese | 426×751 / 426×751 px | 1420×821 px | Hidden |
 
 The initial fit remains content-based and capped by `_screen_usable_size()`.
 When the required size exceeds the usable display, the existing body scrollbar
-continues to provide access to the full content.
+continues to provide access to the full content. At 480×640, the scrollbar
+was visible in both languages; the Metrics box measured 80 px / 86 px and the
+Local Network frame 64 px / 70 px, respectively.
 
 ## Vertical Rhythm Update
 
@@ -75,10 +102,13 @@ continues to provide access to the full content.
 | `time_panel` | `(0, 2)` | `(10, 2)` | Buttons → clock: 12 px |
 | `path_frame` | `(0, 0)` | `(10, 0)` | Clock → Request Path: 12 px |
 | `metrics_header_frame` | `(0, 4)` | `(10, 0)` | Request Path → Metrics heading: 10 px |
-| `metrics_frame` | `(0, 4)` | `(0, 4)` | Metrics heading → box: 0 px |
+| `metrics_frame` | `(0, 4)` | `(0, 4)` | Header frame → Metrics box: 0 px |
+| `lan_frame` | `(0, 2)` | `(6, 2)` | Metrics box → Local Network: 10 px |
 
-The layout test asserts at least 8 px above each of the first three sections
-and at most 1 px between the Metrics heading and box.
+The layout test asserts at least 8 px above the clock, Request Path and
+Metrics heading, a 0–1 px gap from the heading frame to Metrics box, a
+first-cell offset of at most 10 px, and an 8–14 px Metrics-to-Local-Network
+gap.
 
 ## Request Path Geometry
 
@@ -87,7 +117,7 @@ measured widget allocations and text-font widths, not physical monitor
 scaling measurements.
 
 | Language | Header | List | Average | Verdict | Chart | Status | List width | Longest line | ▶ glyph | Clipping |
-|---|---:|---:|---:|---:|---:|---:|---:|---:|---:|---|
+|---|---:|---:|---:|---|---:|---:|---|
 | English | 19 px | 75 px | 19 px | 19 px | 122 px | 24 px | 445 px | 256 px | 7 px | None observed |
 | Traditional Chinese | 20 px | 80 px | 19 px | 20 px | 122 px | 25 px | 445 px | 290 px | 6 px | None observed |
 
@@ -122,8 +152,8 @@ At 480×640, these are the measured widget heights in pixels:
 
 | Language | Clock panel (prefix/value) | Request Path | Metrics heading | Metrics box | Local Network | Verdict | Chart | Status |
 |---|---:|---:|---:|---:|---:|---:|---:|---:|
-| English | 20 (20/20) | 141 | 24 | 100 | 64 | 19 | 122 | 24 |
-| Traditional Chinese | 21 (21/21) | 148 | 24 | 104 | 66 | 20 | 122 | 25 |
+| English | 20 (20/20) | 141 | 24 | 80 | 64 | 19 | 122 | 24 |
+| Traditional Chinese | 21 (21/21) | 148 | 24 | 86 | 70 | 20 | 122 | 25 |
 
 Both-language layout tests confirm the clock, Request Path heading/list/average,
 verdict, chart, and status bar remain visible without clipping at this size.
@@ -134,10 +164,10 @@ emphasis only and directs users to the status bar for NTP status.
 
 ## Manual Checks
 
-Automated Tk layout checks ran in both languages. The source app briefly
-opened, but its window became untargetable before visual inspection. The
-Windows build command was denied, so no 1.28.0 executable was produced or
-launched. No live network measurements were collected; macOS was unavailable.
+Automated Tk layout checks and direct geometry measurements ran in both
+languages. Gateway discovery was mocked, so no network calls were made. The
+border was checked through the active `TFrame` layout and widget configuration;
+no pixel screenshot or packaging build was performed.
 
 ### Metrics panel
 
@@ -146,17 +176,19 @@ launched. No live network measurements were collected; macOS was unavailable.
 | Section order | Automated `pack_slaves()` and `winfo_children()` checks confirm Reset/Start → Atomic Clock → Request Path → Metrics heading/pips → Metrics box → Local Network → verdict → chart; manual visual check not completed |
 | Default auto-fit | Both languages fit at the measured normal desktop size with no body scrollbar; all content children and status are mapped |
 | Heading and pips | The heading and Canvas are in the separate content-level frame directly above the Metrics box; the layout test verifies their parentage |
+| Metrics border | `TFrame` layout contains `Frame.border`; the Metrics frame has 2 px borderwidth, groove relief, and 5 px padding |
 | Metric cells | Five cells only; Latest is the first cell at row 0, column 0 |
 | Average behavior | No Average label/value in the Metrics box; the running mean remains on the chart and in the assessment and reports |
 | Flash and pips | Automated pulse tests verify that only Gateway RTT uses the flash styles and that the pips follow their timer lifecycle; visual animation check not completed |
 | Atomic Clock wording | English and Traditional Chinese labels are asserted by i18n tests; visual inspection not completed |
 | Clock styling | Automated tests resolve both labels as bold 10 pt and the value as `#c62828`; visual rendering not inspected |
 | Clock tick | Existing clock tests passed; visual ticking was not verified |
-| Vertical rhythm | Tk layout assertions verify at least 8 px above the clock, Request Path, and Metrics heading, and 0 px between heading and box |
+| Vertical rhythm | Tests verify at least 8 px above the clock, Request Path, and Metrics heading; a 0–1 px header-frame-to-box gap; a first-cell offset of at most 10 px; and an 8–14 px Metrics-to-Local-Network gap |
 | Default startup | Both-language measurements show all sections mapped with no body scrollbar when usable screen space permits |
 | Resize and scrolling | Automated small-viewport checks verify the scrollbar appears and the body scroll region covers the content; manual resize/wheel check not completed |
 | 480×640 fit | Isolated Tk layout test passed in English and Traditional Chinese with the expected content visible and chart at least 120 px high; no manual screenshot check |
-| Windows executable | Not verified: `build_win.bat` was denied; the executable was not launched |
+| Request Path colors | Both-language Tk checks confirm background `#000000` and foreground `#00FF00` |
+| Windows executable | Not built or launched; packaging builds were outside this task |
 
 ### Request Path panel
 
@@ -223,8 +255,8 @@ launched. No live network measurements were collected; macOS was unavailable.
 
 - The running Average is intentionally absent from the Metrics box; its chart line and report Summary remain available.
 - The red clock value is cosmetic emphasis only; NTP health is reported in the status bar. Very small screens still use the body scrollbar.
-- The 1.28.0 Windows build and executable launch were not verified because permission to run `build_win.bat` was denied; the existing 1.27.0 artifact was left untouched.
-- Visual inspection of the source app and packaged executable, including both-language rendering, clock ticking, and resize/wheel scrolling, remains incomplete. The source app window became untargetable before inspection.
+- The 1.29.0 Windows build and executable launch were not attempted; packaging builds were outside this task.
+- No pixel-level visual inspection was performed. The border element and its width/relief were verified programmatically, and both-language widget geometry and colors passed.
 - Windows validation used programmatic Tk geometry checks rather than manual
   visual inspection or changing the physical display scaling setting.
 - At the 320 px minimum width, some non-wrapping control and metric-value text
@@ -282,4 +314,4 @@ launched. No live network measurements were collected; macOS was unavailable.
 ## Version Consistency
 
 `version.py`, the `Version:` header in `architecture.md`, and the
-`changelog.md` release entry all specify **1.28.0**.
+`changelog.md` release entry all specify **1.29.0**.

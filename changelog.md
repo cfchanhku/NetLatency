@@ -2,7 +2,17 @@
 
 All notable changes to this project are documented here. This project follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
-Version: 1.28.0
+Version: 1.29.0
+
+## [1.29.0] - 2026-12-04
+
+### Changed
+
+- Changed the Request Path history list to a black background with green text.
+- Removed the blank label strip below the Metrics heading while retaining the
+  bordered, padded Metrics box.
+- Added a 10 px gap above the Local Network block.
+- Updated bilingual layout tests for the list colors and section spacing.
 
 ## [1.28.0] - 2026-12-03
 

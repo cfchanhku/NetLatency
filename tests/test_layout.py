@@ -45,6 +45,11 @@ def test_initial_window_fits_content_in_both_languages(monkeypatch):
                 assert not window._body_scrollbar.winfo_ismapped()
                 assert window.time_prefix_label.master.winfo_ismapped()
                 assert window.path_probe_text.winfo_ismapped()
+                assert window.path_average_card.winfo_ismapped()
+                assert window.path_probe_average.winfo_ismapped()
+                assert window._path_probe_average_var.get() == "—"
+                assert window._path_probe_average_unit_var.get() == ""
+                assert not window.path_average_unit.winfo_ismapped()
                 assert window.metrics_heading_label.winfo_ismapped()
                 assert window.metrics_frame.winfo_ismapped()
                 assert window.lan_frame.winfo_ismapped()
@@ -148,12 +153,43 @@ def test_main_window_layout_scales_and_scrolls(monkeypatch):
             i18n.set_language(language)
             window.retranslate_ui()
             root.update()
+            style = app_module.ttk.Style(root)
+            assert window.path_frame.cget("style") == (
+                "SectionTitle.TLabelframe"
+            )
+            assert window.lan_frame.cget("style") == (
+                "SectionTitle.TLabelframe"
+            )
+            assert window.metrics_heading_label.cget("style") == (
+                "SectionHeading.TLabel"
+            )
+            for style_name in (
+                "SectionTitle.TLabelframe.Label",
+                "SectionHeading.TLabel",
+            ):
+                title_font = app_module.tkfont.Font(
+                    root=root,
+                    font=style.lookup(style_name, "font"),
+                )
+                assert title_font.actual("weight") == "bold"
+                assert title_font.actual("size") == 10
+                assert style.lookup(style_name, "foreground") == "#202020"
 
             def vertical_gap(above, below):
                 return below.winfo_y() - (
                     above.winfo_y() + above.winfo_height()
                 )
 
+            assert (
+                window.path_probe_text.cget("background")
+                == app_module.PATH_PROBE_BACKGROUND
+                == "#000000"
+            )
+            assert (
+                window.path_probe_text.cget("foreground")
+                == app_module.PATH_PROBE_FOREGROUND
+                == "#00FF00"
+            )
             assert vertical_gap(
                 window.reset_button.master,
                 window.time_prefix_label.master,
@@ -171,6 +207,17 @@ def test_main_window_layout_scales_and_scrolls(monkeypatch):
                 window.metrics_frame,
             )
             assert 0 <= metrics_gap <= 1
+            first_metric_cell = window.metric_labels["latest"].master
+            first_cell_offset = (
+                first_metric_cell.winfo_rooty()
+                - window.metrics_frame.winfo_rooty()
+            )
+            assert 0 <= first_cell_offset <= 10
+            metrics_to_lan_gap = vertical_gap(
+                window.metrics_frame,
+                window.lan_frame,
+            )
+            assert 8 <= metrics_to_lan_gap <= 14
             _required_width, required_height = (
                 window._required_content_size()
             )
@@ -258,9 +305,11 @@ def test_main_window_layout_scales_and_scrolls(monkeypatch):
             header_font = app_module.tkfont.Font(
                 root=root,
                 font=app_module.ttk.Style(root).lookup(
-                    "TLabelframe.Label", "font"
+                    "SectionHeading.TLabel", "font"
                 ),
             )
+            assert header_font.actual("weight") == "bold"
+            assert header_font.actual("size") == 10
             assert header_font.measure(
                 window.metrics_heading_label.cget("text")
             ) <= window.metrics_heading_label.winfo_width()
@@ -271,6 +320,53 @@ def test_main_window_layout_scales_and_scrolls(monkeypatch):
             )
             assert window.path_probe_title.winfo_ismapped()
             assert window.path_probe_average.winfo_ismapped()
+            assert window.path_average_card.winfo_ismapped()
+            assert window.path_average_caption.winfo_ismapped()
+            assert window.path_average_flow.winfo_ismapped()
+            assert window.path_average_unit.winfo_ismapped()
+            assert window._path_probe_average_var.get() == "3.7"
+            expected_unit = "ms" if language == "en" else "毫秒"
+            assert window._path_probe_average_unit_var.get() == (
+                expected_unit
+            )
+            assert window.path_average_caption.cget("text") == (
+                i18n.t("path_average_caption")
+            )
+            assert window.path_average_flow.cget("text") == (
+                i18n.t("path_average_flow")
+            )
+            value_font = app_module.tkfont.Font(
+                root=root,
+                font=style.lookup("KpiValue.TLabel", "font"),
+            )
+            assert value_font.actual("weight") == "bold"
+            assert value_font.actual("size") == 24
+            assert style.lookup("KpiValue.TLabel", "foreground") == (
+                "#00E5FF"
+            )
+            assert value_font.measure(
+                window._path_probe_average_var.get()
+            ) <= window.path_probe_average.winfo_width()
+            unit_font = app_module.tkfont.Font(
+                root=root,
+                font=style.lookup("KpiUnit.TLabel", "font"),
+            )
+            assert unit_font.measure(expected_unit) <= (
+                window.path_average_unit.winfo_width()
+            )
+            assert window.path_average_card.winfo_width() <= (
+                window.path_frame.winfo_width()
+            )
+            for label in (
+                window.path_average_caption,
+                window.path_average_flow,
+            ):
+                assert label.winfo_width() <= (
+                    window.path_average_card.winfo_width()
+                )
+                assert label.winfo_height() >= (
+                    label.winfo_reqheight() - 1
+                )
             assert window.path_probe_scrollbar.winfo_ismapped()
             assert window.path_probe_text.yview()[0] > 0
             assert window.path_probe_text.winfo_height() >= (
@@ -278,7 +374,6 @@ def test_main_window_layout_scales_and_scrolls(monkeypatch):
             )
             for widget in (
                 window.path_probe_title,
-                window.path_probe_average,
                 window.verdict_label,
                 window.status_label,
             ):
@@ -305,8 +400,10 @@ def test_main_window_layout_scales_and_scrolls(monkeypatch):
             for language in ("en", "zh_HK"):
                 i18n.set_language(language)
                 window.retranslate_ui()
+                root.geometry("480x640")
                 root.update_idletasks()
                 root.update()
+                style = app_module.ttk.Style(root)
 
                 screen_width = root.winfo_screenwidth()
                 screen_height = root.winfo_screenheight()
@@ -329,6 +426,25 @@ def test_main_window_layout_scales_and_scrolls(monkeypatch):
                 )
                 assert window.chart_canvas.winfo_height() >= 120
                 assert window.chart_canvas.master is window._body_frame
+                for style_name in (
+                    "SectionTitle.TLabelframe.Label",
+                    "SectionHeading.TLabel",
+                ):
+                    title_font = app_module.tkfont.Font(
+                        root=root,
+                        font=style.lookup(style_name, "font"),
+                    )
+                    assert title_font.actual("weight") == "bold"
+                    assert title_font.actual("size") == 10
+                kpi_font = app_module.tkfont.Font(
+                    root=root,
+                    font=style.lookup("KpiValue.TLabel", "font"),
+                )
+                assert kpi_font.actual("weight") == "bold"
+                assert kpi_font.actual("size") == 24
+                assert style.lookup("KpiValue.TLabel", "foreground") == (
+                    "#00E5FF"
+                )
                 for widget in (
                     window.title_label,
                     window.subtitle_label,
@@ -362,6 +478,31 @@ def test_main_window_layout_scales_and_scrolls(monkeypatch):
                 root.geometry("480x480")
                 root.update_idletasks()
                 root.update()
+                assert window.path_average_card.winfo_ismapped()
+                assert window.path_average_caption.winfo_ismapped()
+                assert window.path_average_flow.winfo_ismapped()
+                assert window.path_probe_average.winfo_ismapped()
+                assert window.path_average_unit.winfo_ismapped()
+                assert kpi_font.measure(
+                    window._path_probe_average_var.get()
+                ) <= window.path_probe_average.winfo_width()
+                unit_font = app_module.tkfont.Font(
+                    root=root,
+                    font=style.lookup("KpiUnit.TLabel", "font"),
+                )
+                assert unit_font.measure(
+                    window._path_probe_average_unit_var.get()
+                ) <= window.path_average_unit.winfo_width()
+                assert window.path_average_card.winfo_width() <= (
+                    window.path_frame.winfo_width()
+                )
+                assert all(
+                    label.winfo_height() >= label.winfo_reqheight() - 1
+                    for label in (
+                        window.path_average_caption,
+                        window.path_average_flow,
+                    )
+                )
                 bounds = window._body_canvas.bbox("all")
                 assert bounds is not None
                 assert (

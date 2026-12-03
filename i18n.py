@@ -25,10 +25,9 @@ TRANSLATIONS: dict[str, dict[str, str]] = {
         "path_probe_failed_marker": "failed",
         "path_probe_ms_value": "{value} ms",
         "path_probe_empty": "No probes yet",
-        "path_probe_average": (
-            "Average latency (1-way): Click ▶ DNS ▶ Router ▶ "
-            "Web server is {value}"
-        ),
+        "path_average_caption": "Average latency (1-way)",
+        "path_average_flow": "Click ▶ DNS ▶ Router ▶ Web server",
+        "path_average_unit": "ms",
         "path_click_server_value": (
             "{value} (DNS {dns} + path {path}){estimate}"
         ),
@@ -436,10 +435,9 @@ TRANSLATIONS: dict[str, dict[str, str]] = {
         "path_probe_failed_marker": "失敗",
         "path_probe_ms_value": "{value}毫秒",
         "path_probe_empty": "尚未探測",
-        "path_probe_average": (
-            "平均延遲（單程）：按下開始 ▶ DNS ▶ 路由器 ▶ "
-            "網頁伺服器為 {value}"
-        ),
+        "path_average_caption": "平均延遲（單程）",
+        "path_average_flow": "按下開始 ▶ DNS ▶ 路由器 ▶ 網頁伺服器",
+        "path_average_unit": "毫秒",
         "path_click_server_value": (
             "{value}：DNS {dns} + 路徑 {path}{estimate}"
         ),

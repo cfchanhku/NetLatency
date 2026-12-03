@@ -81,6 +81,13 @@ class FakeWidget:
     def cget(self, key):
         return getattr(self, "options", {}).get(key)
 
+    def grid(self, **kwargs):
+        self.grid_options = kwargs
+        self.grid_removed = False
+
+    def grid_remove(self):
+        self.grid_removed = True
+
 
 class FakeText(FakeWidget):
     def __init__(self, content=""):
@@ -239,12 +246,17 @@ def _make_app():
     app._gateway_rtt_line_var = FakeVar("")
     app._path_probe_title_var = FakeVar("")
     app._path_probe_average_var = FakeVar("")
+    app._path_probe_average_unit_var = FakeVar("")
     app.path_frame = FakeWidget()
     app.path_probe_title = FakeWidget()
     app.path_probe_text = FakeText(
         app_module.i18n.t("path_probe_empty")
     )
+    app.path_average_card = FakeWidget()
+    app.path_average_caption = FakeWidget()
+    app.path_average_flow = FakeWidget()
     app.path_probe_average = FakeWidget()
+    app.path_average_unit = FakeWidget()
     app._verdict_var = FakeVar("Assessment pending…")
     app.verdict_label = FakeWidget()
     app._assessment_rating = None
@@ -301,6 +313,8 @@ def _prepare_retranslation(app):
     app.metrics_heading_label = FakeWidget()
     app.time_prefix_label = FakeWidget()
     app.lan_frame = FakeWidget()
+    app.path_average_caption = FakeWidget()
+    app.path_average_flow = FakeWidget()
     app.verdict_label = FakeWidget()
     app.start_button = FakeWidget()
     app._mode_buttons = {
@@ -439,7 +453,8 @@ def test_request_path_panel_pending_filled_stop_and_reset(monkeypatch):
         assert app.path_probe_text.content == app_module.i18n.t(
             "path_probe_empty"
         )
-        assert app._path_probe_average_var.get().endswith("—")
+        assert app._path_probe_average_var.get() == "—"
+        assert app._path_probe_average_unit_var.get() == ""
         assert app._path_metrics["dns_ip"] is None
         assert app._path_metrics["wan_ms"] is None
     finally:
@@ -500,7 +515,8 @@ def test_click_to_server_fills_after_dns_and_latency():
     assert app._path_metrics["click_to_server_ms"] == pytest.approx(10.4)
     assert app._probe_path_history[-1]["value_ms"] == pytest.approx(10.4)
     assert app._probe_path_history[-1]["dns_ms"] == pytest.approx(0.4)
-    assert app._path_probe_average_var.get().endswith("10.4 ms")
+    assert app._path_probe_average_var.get() == "10.4"
+    assert app._path_probe_average_unit_var.get() == "ms"
 
 
 def test_click_to_server_language_toggle_preserves_number(monkeypatch):
@@ -533,6 +549,8 @@ def test_click_to_server_language_toggle_preserves_number(monkeypatch):
     assert "10.4毫秒" in app.path_probe_text.content
     assert app.path_probe_text.content != english_value
     assert app._path_metrics == metrics_before_toggle
+    assert app._path_probe_average_var.get() == "10.4"
+    assert app._path_probe_average_unit_var.get() == "毫秒"
 
 
 def test_probe_history_snapshots_dns_and_excludes_failed_probes(monkeypatch):
@@ -616,13 +634,16 @@ def test_probe_history_snapshots_dns_and_excludes_failed_probes(monkeypatch):
     assert app.path_probe_text.seen == "end"
     assert len(app.path_probe_text.content.splitlines()) == 3
     assert "current no. of probes is 3" in app._path_probe_title_var.get()
-    assert app._path_probe_average_var.get().endswith("13.7 ms")
+    assert app._path_probe_average_var.get() == "13.7"
+    assert app._path_probe_average_unit_var.get() == "ms"
 
     history_before_toggle = list(app._probe_path_history)
     app_module.i18n.set_language("zh_HK")
     app._refresh_path_panel(recompute=False, rebuild_history=True)
     assert "失敗" in app.path_probe_text.content
     assert "10.4毫秒" in app.path_probe_text.content
+    assert app._path_probe_average_var.get() == "13.7"
+    assert app._path_probe_average_unit_var.get() == "毫秒"
     assert len(app.path_probe_text.content.splitlines()) == 3
     assert app._probe_path_history == history_before_toggle
 
@@ -643,7 +664,8 @@ def test_probe_history_snapshots_dns_and_excludes_failed_probes(monkeypatch):
     assert app._path_probe_title_var.get() == app_module.i18n.t(
         "path_probe_title"
     ).format(count=0)
-    assert app._path_probe_average_var.get().endswith("—")
+    assert app._path_probe_average_var.get() == "—"
+    assert app._path_probe_average_unit_var.get() == ""
 
 
 def test_probe_history_ignores_rejected_generation_and_caps_old_entries(
@@ -1226,7 +1248,15 @@ def test_metrics_heading_retranslates_and_fits_default_window():
             app.metrics_heading_label,
             app._pips_canvas,
         ]
-        assert app.metrics_frame.cget("text") == ""
+        assert app.metrics_frame.cget("padding") == (6, 2)
+        assert app.metrics_frame.cget("borderwidth") == 2
+        assert str(app.metrics_frame.cget("relief")) == "groove"
+        assert any(
+            element == "Frame.border"
+            for element, _options in app_module.ttk.Style(
+                app.root
+            ).layout("TFrame")
+        )
         assert app.metrics_heading_label.master is app.metrics_header_frame
         assert app._pips_canvas.master is app.metrics_header_frame
         assert app.metrics_header_frame.master is app.metrics_frame.master
@@ -1239,6 +1269,10 @@ def test_metrics_heading_retranslates_and_fits_default_window():
         assert len(app.metrics_frame.grid_slaves(row=0)) == 2
         assert len(app.metrics_frame.grid_slaves(row=1)) == 2
         assert len(app.metrics_frame.grid_slaves(row=2)) == 1
+        assert all(
+            cell.grid_info()["pady"] == 0
+            for cell in app.metrics_frame.winfo_children()
+        )
         original_values = tuple(
             variable.get() for variable in app._metric_vars.values()
         )
@@ -1270,8 +1304,10 @@ def test_metrics_heading_retranslates_and_fits_default_window():
         def assert_metrics_heading_fits():
             font = app_module.tkfont.Font(
                 root=app.root,
-                font=style.lookup("TLabelframe.Label", "font"),
+                font=style.lookup("SectionHeading.TLabel", "font"),
             )
+            assert font.actual("weight") == "bold"
+            assert font.actual("size") == 10
             text = app.metrics_heading_label.cget("text")
             assert font.measure(text) <= (
                 app.metrics_heading_label.winfo_width()
@@ -1284,23 +1320,72 @@ def test_metrics_heading_retranslates_and_fits_default_window():
             assert app.path_frame.cget("text") == app_module.i18n.t(
                 "path_panel_title"
             )
+            assert app.path_frame.cget("style") == (
+                "SectionTitle.TLabelframe"
+            )
+            assert app.lan_frame.cget("style") == (
+                "SectionTitle.TLabelframe"
+            )
             assert len(app.lan_frame.winfo_children()) == 2
             assert len(app.path_frame.winfo_children()) == 3
             assert int(app.path_probe_title.grid_info()["row"]) == 0
             assert int(app.path_probe_text.master.grid_info()["row"]) == 1
-            assert int(app.path_probe_average.grid_info()["row"]) == 2
+            assert int(app.path_average_card.grid_info()["row"]) == 2
+            assert app.path_probe_average.master is app.path_average_card
+            assert app.path_average_caption.master is app.path_average_card
+            assert app.path_average_flow.master is app.path_average_card
+            assert app.path_average_unit.master is app.path_average_card
+            assert app.path_probe_average.winfo_ismapped()
+            assert app.path_average_unit.winfo_ismapped()
+            section_font = app_module.tkfont.Font(
+                root=app.root,
+                font=style.lookup(
+                    "SectionTitle.TLabelframe.Label", "font"
+                ),
+            )
+            assert section_font.actual("weight") == "bold"
+            assert section_font.actual("size") == 10
+            assert style.lookup(
+                "SectionTitle.TLabelframe.Label", "foreground"
+            ) == "#202020"
+            assert style.lookup("KpiValue.TLabel", "foreground") == (
+                "#00E5FF"
+            )
             total_font = app_module.tkfont.Font(
                 root=app.root,
-                font=style.lookup("PathTotal.TLabel", "font"),
+                font=style.lookup("KpiValue.TLabel", "font"),
             )
             assert total_font.actual("weight") == "bold"
-            for label in (app.path_probe_title, app.path_probe_average):
+            assert total_font.actual("size") == 24
+            expected_unit = (
+                "ms" if app_module.i18n.get_language() == "en" else "毫秒"
+            )
+            formatted_average = pathmetrics.format_ms(
+                app._path_average_1way_ms,
+                digits=1,
+            )
+            assert formatted_average is not None
+            assert app._path_probe_average_var.get() == (
+                formatted_average.removesuffix(" ms")
+            )
+            assert app._path_probe_average_unit_var.get() == expected_unit
+            assert app.path_average_caption.cget("text") == (
+                app_module.i18n.t("path_average_caption")
+            )
+            assert app.path_average_flow.cget("text") == (
+                app_module.i18n.t("path_average_flow")
+            )
+            for label, style_name in (
+                (app.path_probe_title, None),
+                (app.path_average_caption, "KpiCaption.TLabel"),
+                (app.path_average_flow, "KpiFlow.TLabel"),
+            ):
                 assert label.winfo_ismapped()
                 font = app_module.tkfont.Font(
                     root=app.root,
                     font=(
-                        style.lookup("PathTotal.TLabel", "font")
-                        if label is app.path_probe_average
+                        style.lookup(style_name, "font")
+                        if style_name is not None
                         else label.cget("font")
                     ),
                 )
@@ -1308,14 +1393,15 @@ def test_metrics_heading_retranslates_and_fits_default_window():
                     label.winfo_width(),
                     int(label.cget("wraplength")),
                 )
+                label_text = (
+                    app._path_probe_title_var.get()
+                    if label is app.path_probe_title
+                    else label.cget("text")
+                )
                 minimum_lines = max(
                     1,
                     (
-                        font.measure(
-                            app._path_probe_title_var.get()
-                            if label is app.path_probe_title
-                            else app._path_probe_average_var.get()
-                        )
+                        font.measure(label_text)
                         + available_width
                         - 1
                     )
@@ -1324,6 +1410,18 @@ def test_metrics_heading_retranslates_and_fits_default_window():
                 assert label.winfo_height() >= (
                     font.metrics("linespace") * minimum_lines - 2
                 )
+            assert app.path_average_card.winfo_width() <= (
+                app.path_frame.winfo_width()
+            )
+            assert total_font.measure(
+                app._path_probe_average_var.get()
+            ) <= app.path_probe_average.winfo_width()
+            assert app.path_probe_average.winfo_rootx() + (
+                app.path_probe_average.winfo_width()
+            ) <= (
+                app.path_average_card.winfo_rootx()
+                + app.path_average_card.winfo_width()
+            )
             assert app.path_probe_text.winfo_ismapped()
             assert app.path_probe_scrollbar.winfo_ismapped()
             assert int(app.path_probe_text.cget("height")) == 5

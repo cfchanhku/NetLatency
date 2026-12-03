@@ -9,8 +9,11 @@ and Help/status. The running Average is drawn on the chart and included in
 reports, not shown in the Metrics box.
 
 The clock caption and time value are bold; red is visual emphasis only, not a
-time-sync health indicator. A clear line of space precedes the clock, Request
-Path, and Metrics heading, while the Metrics heading sits directly on its box.
+time-sync health indicator. The Request Path, Metrics, and Local Network
+section titles are bold at 10 pt. A clear line of space precedes the clock,
+Request Path, and Metrics heading, while the Metrics heading sits directly
+on its box. The Request Path history list is black with green text, and a
+line of space precedes Local Network.
 
 The visible Request Path panel includes:
 
@@ -20,8 +23,9 @@ The visible Request Path panel includes:
 - **Click -> Server (1-way):** DNS lookup duration plus half the latest site
   RTT, shown with its DNS and path components as an estimate.
 
-A scrollable per-probe list shows one-way estimates and a separate average;
-failed probes count in the list but are excluded from that average.
+A scrollable per-probe list shows one-way estimates; failed probes count in
+the list but are excluded from its average. A compact dark KPI card below the
+list displays the numeric average, localized unit, and path sequence.
 
 Read this as the estimated time from Start until the first request packet
 reaches the server, not the time for the server to finish responding.

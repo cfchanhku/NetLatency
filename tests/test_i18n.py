@@ -106,13 +106,31 @@ def test_probe_path_translations_exist_in_both_languages():
         "path_probe_title",
         "path_probe_line",
         "path_probe_failed_marker",
-        "path_probe_average",
+        "path_average_caption",
+        "path_average_flow",
+        "path_average_unit",
         "path_probe_empty",
     }
 
     for translations in i18n.TRANSLATIONS.values():
         assert required_keys <= translations.keys()
         assert all(translations[key] for key in required_keys)
+        assert "path_probe_average" not in translations
+
+    assert i18n.TRANSLATIONS["en"]["path_average_caption"] == (
+        "Average latency (1-way)"
+    )
+    assert i18n.TRANSLATIONS["en"]["path_average_flow"] == (
+        "Click ▶ DNS ▶ Router ▶ Web server"
+    )
+    assert i18n.TRANSLATIONS["en"]["path_average_unit"] == "ms"
+    assert i18n.TRANSLATIONS["zh_HK"]["path_average_caption"] == (
+        "平均延遲（單程）"
+    )
+    assert i18n.TRANSLATIONS["zh_HK"]["path_average_flow"] == (
+        "按下開始 ▶ DNS ▶ 路由器 ▶ 網頁伺服器"
+    )
+    assert i18n.TRANSLATIONS["zh_HK"]["path_average_unit"] == "毫秒"
 
 
 def test_run_diagnostic_translation_keys_exist_in_both_languages():

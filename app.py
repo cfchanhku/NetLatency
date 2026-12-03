@@ -39,6 +39,14 @@ PIP_DEFAULT_COLOR = "#999999"
 PIP_ACTIVE_COLOR = "#00a000"
 HOST_ACTIVE_COLOR = "#FFF3B0"
 HOST_IDLE_COLOR = "#FFFFFF"
+PATH_PROBE_BACKGROUND = "#000000"
+PATH_PROBE_FOREGROUND = "#00FF00"
+KPI_CARD_BACKGROUND = "#0B1220"
+KPI_ACCENT_COLOR = "#00E5FF"
+KPI_VALUE_COLOR = "#00E5FF"
+KPI_CAPTION_COLOR = "#CBD5E1"
+KPI_UNIT_COLOR = "#94A3B8"
+KPI_FLOW_COLOR = "#7C8AA0"
 MAX_PROBE_HISTORY = 500
 
 
@@ -125,9 +133,52 @@ class LatencyApp:
             background="#f0f0f0",
             foreground="#202020",
         )
+        section_title_font = self._ui_font(10, "bold")
+        style.configure(
+            "SectionTitle.TLabelframe",
+            background="#f0f0f0",
+            foreground="#202020",
+        )
+        style.configure(
+            "SectionTitle.TLabelframe.Label",
+            background="#f0f0f0",
+            foreground="#202020",
+            font=section_title_font,
+        )
+        style.configure(
+            "SectionHeading.TLabel",
+            background="#f0f0f0",
+            foreground="#202020",
+            font=section_title_font,
+        )
         style.configure(
             "PathTotal.TLabel",
             font=self._ui_font(9, "bold"),
+        )
+        style.configure("KpiCard.TFrame", background=KPI_CARD_BACKGROUND)
+        style.configure(
+            "KpiValue.TLabel",
+            background=KPI_CARD_BACKGROUND,
+            foreground=KPI_VALUE_COLOR,
+            font=self._ui_font(24, "bold"),
+        )
+        style.configure(
+            "KpiUnit.TLabel",
+            background=KPI_CARD_BACKGROUND,
+            foreground=KPI_UNIT_COLOR,
+            font=self._ui_font(10),
+        )
+        style.configure(
+            "KpiCaption.TLabel",
+            background=KPI_CARD_BACKGROUND,
+            foreground=KPI_CAPTION_COLOR,
+            font=self._ui_font(9),
+        )
+        style.configure(
+            "KpiFlow.TLabel",
+            background=KPI_CARD_BACKGROUND,
+            foreground=KPI_FLOW_COLOR,
+            font=self._ui_font(8),
         )
         clock_font = self._ui_font(10, "bold")
         style.configure("ClockLabel.TLabel", font=clock_font)
@@ -237,6 +288,7 @@ class LatencyApp:
         self._gateway_rtt_line_var = tk.StringVar(value="")
         self._path_probe_title_var = tk.StringVar(value="")
         self._path_probe_average_var = tk.StringVar(value="")
+        self._path_probe_average_unit_var = tk.StringVar(value="")
         self._verdict_var = tk.StringVar(value=i18n.t("verdict_pending"))
         self._hko_offset: float | None = None
         self._ntp_consecutive_failures = 0
@@ -415,6 +467,7 @@ class LatencyApp:
         self.path_frame = ttk.LabelFrame(
             content,
             text="",
+            style="SectionTitle.TLabelframe",
             padding=(4, 0),
         )
         self.path_frame.pack(fill="x", pady=(10, 0))
@@ -440,8 +493,8 @@ class LatencyApp:
             width=1,
             wrap="none",
             font=self._ui_font(9),
-            background="#f0f0f0",
-            foreground="#202020",
+            background=PATH_PROBE_BACKGROUND,
+            foreground=PATH_PROBE_FOREGROUND,
             relief="flat",
             borderwidth=0,
             highlightthickness=0,
@@ -460,24 +513,92 @@ class LatencyApp:
         self.path_probe_text.configure(
             yscrollcommand=self.path_probe_scrollbar.set
         )
-        self.path_probe_average = ttk.Label(
+        self.path_average_card = ttk.Frame(
             self.path_frame,
-            textvariable=self._path_probe_average_var,
-            anchor="w",
-            style="PathTotal.TLabel",
-            wraplength=420,
+            style="KpiCard.TFrame",
         )
-        self.path_probe_average.grid(
+        self.path_average_card.grid(
             row=2,
             column=0,
             sticky="ew",
-            pady=(0, 2),
+            pady=(4, 2),
+        )
+        self.path_average_card.columnconfigure(1, weight=1)
+        self._path_average_accent = tk.Frame(
+            self.path_average_card,
+            width=3,
+            background=KPI_ACCENT_COLOR,
+            borderwidth=0,
+            highlightthickness=0,
+        )
+        self._path_average_accent.grid(
+            row=0,
+            column=0,
+            rowspan=3,
+            sticky="ns",
+        )
+        self.path_average_caption = ttk.Label(
+            self.path_average_card,
+            text="",
+            anchor="w",
+            style="KpiCaption.TLabel",
+            wraplength=420,
+        )
+        self.path_average_caption.grid(
+            row=0,
+            column=1,
+            columnspan=2,
+            sticky="ew",
+            padx=(8, 8),
+            pady=(4, 0),
+        )
+        self.path_probe_average = ttk.Label(
+            self.path_average_card,
+            textvariable=self._path_probe_average_var,
+            anchor="w",
+            style="KpiValue.TLabel",
+        )
+        self.path_probe_average.grid(
+            row=1,
+            column=1,
+            sticky="w",
+            padx=(8, 0),
+        )
+        self.path_average_unit = ttk.Label(
+            self.path_average_card,
+            textvariable=self._path_probe_average_unit_var,
+            anchor="sw",
+            style="KpiUnit.TLabel",
+        )
+        self.path_average_unit.grid(
+            row=1,
+            column=2,
+            sticky="sw",
+            padx=(4, 8),
+            pady=(0, 4),
+        )
+        self.path_average_flow = ttk.Label(
+            self.path_average_card,
+            text="",
+            anchor="w",
+            style="KpiFlow.TLabel",
+            wraplength=420,
+        )
+        self.path_average_flow.grid(
+            row=2,
+            column=1,
+            columnspan=2,
+            sticky="ew",
+            padx=(8, 8),
+            pady=(0, 4),
         )
 
         self.metrics_header_frame = ttk.Frame(content)
         self.metrics_header_frame.pack(fill="x", pady=(10, 0))
         self.metrics_heading_label = ttk.Label(
-            self.metrics_header_frame, text="", style="TLabelframe.Label"
+            self.metrics_header_frame,
+            text="",
+            style="SectionHeading.TLabel",
         )
         self.metrics_heading_label.pack(side="left")
         self._pip_font = tkfont.Font(
@@ -514,7 +635,12 @@ class LatencyApp:
                 font=self._pip_font,
                 tags=(f"pip{index}",),
             )
-        self.metrics_frame = ttk.LabelFrame(content, text="", padding=5)
+        self.metrics_frame = ttk.Frame(
+            content,
+            padding=(6, 2),
+            borderwidth=2,
+            relief="groove",
+        )
         self.metrics_frame.pack(fill="x", pady=(0, 4))
         metric_names = (
             ("metric_latest", "latest"),
@@ -526,7 +652,7 @@ class LatencyApp:
         for index, (label_key, key) in enumerate(metric_names):
             row, column = divmod(index, 2)
             cell = ttk.Frame(self.metrics_frame)
-            cell.grid(row=row, column=column, sticky="w", padx=4, pady=1)
+            cell.grid(row=row, column=column, sticky="w", padx=4, pady=0)
             label_widget = ttk.Label(cell, text="")
             label_widget.pack(side="left")
             self.metric_labels[key] = label_widget
@@ -543,8 +669,13 @@ class LatencyApp:
         self.metrics_frame.columnconfigure(0, weight=1)
         self.metrics_frame.columnconfigure(1, weight=1)
 
-        self.lan_frame = ttk.LabelFrame(content, text="", padding=(6, 1))
-        self.lan_frame.pack(fill="x", pady=(0, 2))
+        self.lan_frame = ttk.LabelFrame(
+            content,
+            text="",
+            style="SectionTitle.TLabelframe",
+            padding=(6, 1),
+        )
+        self.lan_frame.pack(fill="x", pady=(6, 2))
         self.lan_frame.columnconfigure(0, weight=1)
         self.gateway_line_label = ttk.Label(
             self.lan_frame,
@@ -673,12 +804,16 @@ class LatencyApp:
         path_width = self.path_frame.winfo_width()
         if path_width >= 100:
             path_wrap = max(1, path_width - 12)
-            for label in (
-                self.path_probe_title,
-                self.path_probe_average,
-            ):
+            for label in (self.path_probe_title,):
                 if int(label.cget("wraplength") or 0) != path_wrap:
                     label.configure(wraplength=path_wrap)
+            card_wrap = max(1, path_width - 40)
+            for label in (
+                self.path_average_caption,
+                self.path_average_flow,
+            ):
+                if int(label.cget("wraplength") or 0) != card_wrap:
+                    label.configure(wraplength=card_wrap)
 
     def _sync_body_layout(self) -> None:
         self._layout_job = None
@@ -809,6 +944,49 @@ class LatencyApp:
             "TSpinbox",
         ):
             style.configure(style_name, font=font)
+        section_title_font = self._ui_font(10, "bold")
+        style.configure(
+            "SectionTitle.TLabelframe",
+            background="#f0f0f0",
+            foreground="#202020",
+        )
+        style.configure(
+            "SectionTitle.TLabelframe.Label",
+            background="#f0f0f0",
+            foreground="#202020",
+            font=section_title_font,
+        )
+        style.configure(
+            "SectionHeading.TLabel",
+            background="#f0f0f0",
+            foreground="#202020",
+            font=section_title_font,
+        )
+        style.configure("KpiCard.TFrame", background=KPI_CARD_BACKGROUND)
+        style.configure(
+            "KpiValue.TLabel",
+            background=KPI_CARD_BACKGROUND,
+            foreground=KPI_VALUE_COLOR,
+            font=self._ui_font(24, "bold"),
+        )
+        style.configure(
+            "KpiUnit.TLabel",
+            background=KPI_CARD_BACKGROUND,
+            foreground=KPI_UNIT_COLOR,
+            font=self._ui_font(10),
+        )
+        style.configure(
+            "KpiCaption.TLabel",
+            background=KPI_CARD_BACKGROUND,
+            foreground=KPI_CAPTION_COLOR,
+            font=self._ui_font(9),
+        )
+        style.configure(
+            "KpiFlow.TLabel",
+            background=KPI_CARD_BACKGROUND,
+            foreground=KPI_FLOW_COLOR,
+            font=self._ui_font(8),
+        )
         clock_font = self._ui_font(10, "bold")
         style.configure("ClockLabel.TLabel", font=clock_font)
         style.configure(
@@ -919,6 +1097,10 @@ class LatencyApp:
         self.lan_frame.configure(text=i18n.t("lan_panel_title"))
         self._refresh_local_network_panel()
         self._refresh_path_panel(recompute=False, rebuild_history=True)
+        self.path_average_caption.configure(
+            text=i18n.t("path_average_caption")
+        )
+        self.path_average_flow.configure(text=i18n.t("path_average_flow"))
         self._render_assessment()
         self.reset_button.configure(text=i18n.t("reset_button"))
         self.help_button.configure(text=i18n.t("help"))
@@ -1154,16 +1336,19 @@ class LatencyApp:
             self._path_average_1way_ms,
             digits=1,
         )
-        average = (
-            i18n.t("path_probe_ms_value").format(
-                value=formatted_average[:-3]
-            )
-            if formatted_average is not None
-            else i18n.t("path_pending")
-        )
+        if formatted_average is None:
+            self._path_probe_average_var.set(i18n.t("path_pending"))
+            self._path_probe_average_unit_var.set("")
+            self.path_average_unit.grid_remove()
+            return
+
         self._path_probe_average_var.set(
-            i18n.t("path_probe_average").format(value=average)
+            formatted_average.removesuffix(" ms")
         )
+        self._path_probe_average_unit_var.set(
+            i18n.t("path_average_unit")
+        )
+        self.path_average_unit.grid()
 
     def _format_probe_path_entry(self, probe: dict[str, object]) -> str:
         if probe.get("failed"):
