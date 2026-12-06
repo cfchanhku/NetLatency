@@ -23,9 +23,10 @@ The visible Request Path panel includes:
 - **Click -> Server (1-way):** DNS lookup duration plus half the latest site
   RTT, shown with its DNS and path components as an estimate.
 
-A scrollable per-probe list shows one-way estimates; failed probes count in
-the list but are excluded from its average. A compact dark KPI card below the
-list displays the numeric average, localized unit, and path sequence.
+A scrollable per-probe list and a compact dark average-latency KPI card stay
+in the left column. The right column shows the current UTC time minus the
+one-way average, estimating when the first request packet reaches the server.
+The two columns stack on narrower windows.
 
 Read this as the estimated time from Start until the first request packet
 reaches the server, not the time for the server to finish responding.

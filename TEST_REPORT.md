@@ -1,34 +1,49 @@
-# QA Test Report — 1.29.0
+# QA Test Report — 1.30.0
 
-**Version:** 1.29.0
+**Version:** 1.30.0
 **Date:** 2026-12-04
 
 ## Automated Results
 
 Compilation command:
-`.venv/bin/python -m py_compile app.py i18n.py version.py tests/test_layout.py tests/test_app_state.py`
+`.venv/bin/python -m py_compile app.py monitor.py version.py`
 — **PASS** (exit 0).
 
-Full test command: `.venv/bin/python -m pytest tests -q -rs` — **316 passed**
-in 4.59 s, with no skips.
+Full test command: `.venv/bin/python -m pytest tests -q -rs` — **320 passed**
+in 4.07 s; no skips were reported.
 
 Focused layout command:
-`.venv/bin/python -m pytest tests/test_layout.py -q -rs` — **2 passed** in
-2.70 s.
+`.venv/bin/python -m pytest tests/test_layout.py -q -rs` — **1 passed,
+1 skipped** in 1.99 s. The Traditional Chinese initial-fit case skipped
+because it required 820 px while the usable display height was 819 px.
 
-Version command: `.venv/bin/python -m version` printed `1.29.0`.
+Version command: `.venv/bin/python -m version` printed `1.30.0`.
 The suite's network-related tests use mocks; no live network measurements
 were performed.
 
 | Current release check | Result |
 |---|---|
 | Python compilation | The requested `py_compile` command passed |
-| Full test suite | 316 passed in 4.59 s; no tests skipped |
-| Targeted UI regressions | 2 passed in 2.70 s, covering both-language initial-fit, vertical gaps, 480×640 clock-style/width, packed order, and scrolling |
+| Full test suite | 320 passed in 4.07 s; no skips reported |
+| Targeted UI regressions | 1 passed, 1 skipped in 1.99 s; the Traditional Chinese initial-fit case needed 820 px versus 819 px usable |
 | Request Path and localization | Bilingual per-probe formatting, DNS snapshots, failures, averaging, history limits, reset/stop behavior, and Help/Report content are covered by automated tests |
-| Version CLI and metadata | `.venv/bin/python -m version` prints 1.29.0; architecture/changelog consistency is checked |
+| Version CLI and metadata | `.venv/bin/python -m version` prints 1.30.0; architecture/changelog consistency is checked |
 | Artifact naming checks | Build scripts use version-derived names; root Markdown and scripts are checked for legacy fixed artifact names |
-| Packaging | Not run; this task prohibited packaging builds |
+| Packaging | The 1.30.0 macOS DMG was created and its mounted app and ad-hoc signature verified. The generated plist's missing `CFBundleVersion` was added in the app bundle, and modern `diskutil image create from` was used after `hdiutil create` reported `Resource busy`; `build_mac.sh` was not changed. The app is not Developer ID signed or notarized. |
+
+## Request Path UTC Readout
+
+With the test clock fixed at `2026-12-04 08:15:30.500 +08:00` and an average
+of 12.4 ms, the English readout is
+`00:15:30.500 - 12.4 ms` → `00:15:30.487`; Traditional Chinese is
+`00:15:30.500 - 12.4毫秒` → `00:15:30.487`.
+
+The readout appears beside the history/average column when the mapped body
+viewport is at least 760 px wide, and stacks below it when narrower. The
+measured desktop window was 771×770 px with a 767 px body viewport: side by
+side, with a 751 px path body, 319 px left column, and 424 px readout card.
+At 480×640, the body viewport was 461 px and the layout stacked; both the
+left column and readout card measured 445 px wide.
 
 ## Request Path Contrast and Section Spacing
 
@@ -47,7 +62,7 @@ Request Path Text colors changed from background `#f0f0f0` / foreground
 The small 3–4 px label-widget remainder is from the unchanged 24 px pip
 Canvas; the header-frame-to-box gap is zero, and the empty-label strip is
 removed. The first metric cell is now within 10 px of the box top in both
-languages. The bordered `ttk.Frame` retains 5 px padding, a 2 px border and
+languages. The bordered `ttk.Frame` retains `(6, 2)` padding, a 2 px border and
 groove relief; the active `TFrame` layout includes its `Frame.border` element.
 The layout tests check the border configuration and both-language spacing.
 
@@ -67,7 +82,7 @@ Widget tree after:
 ```text
 content
 ├─ metrics_header_frame (heading + six-pip Canvas)
-└─ metrics_frame (bordered ttk.Frame with 5 px padding)
+└─ metrics_frame (bordered ttk.Frame with `(6, 2)` padding)
    └─ five metric cells (two columns; Probes is alone on the last row)
 ```
 
@@ -176,7 +191,7 @@ no pixel screenshot or packaging build was performed.
 | Section order | Automated `pack_slaves()` and `winfo_children()` checks confirm Reset/Start → Atomic Clock → Request Path → Metrics heading/pips → Metrics box → Local Network → verdict → chart; manual visual check not completed |
 | Default auto-fit | Both languages fit at the measured normal desktop size with no body scrollbar; all content children and status are mapped |
 | Heading and pips | The heading and Canvas are in the separate content-level frame directly above the Metrics box; the layout test verifies their parentage |
-| Metrics border | `TFrame` layout contains `Frame.border`; the Metrics frame has 2 px borderwidth, groove relief, and 5 px padding |
+| Metrics border | `TFrame` layout contains `Frame.border`; the Metrics frame has 2 px borderwidth, groove relief, and `(6, 2)` padding |
 | Metric cells | Five cells only; Latest is the first cell at row 0, column 0 |
 | Average behavior | No Average label/value in the Metrics box; the running mean remains on the chart and in the assessment and reports |
 | Flash and pips | Automated pulse tests verify that only Gateway RTT uses the flash styles and that the pips follow their timer lifecycle; visual animation check not completed |
@@ -188,7 +203,7 @@ no pixel screenshot or packaging build was performed.
 | Resize and scrolling | Automated small-viewport checks verify the scrollbar appears and the body scroll region covers the content; manual resize/wheel check not completed |
 | 480×640 fit | Isolated Tk layout test passed in English and Traditional Chinese with the expected content visible and chart at least 120 px high; no manual screenshot check |
 | Request Path colors | Both-language Tk checks confirm background `#000000` and foreground `#00FF00` |
-| Windows executable | Not built or launched; packaging builds were outside this task |
+| Windows executable | No Windows build or executable launch was attempted; this task built the macOS DMG only |
 
 ### Request Path panel
 
@@ -255,7 +270,7 @@ no pixel screenshot or packaging build was performed.
 
 - The running Average is intentionally absent from the Metrics box; its chart line and report Summary remain available.
 - The red clock value is cosmetic emphasis only; NTP health is reported in the status bar. Very small screens still use the body scrollbar.
-- The 1.29.0 Windows build and executable launch were not attempted; packaging builds were outside this task.
+- The 1.30.0 Windows build and executable launch were not attempted. The macOS DMG uses an ad-hoc signature and is not notarized.
 - No pixel-level visual inspection was performed. The border element and its width/relief were verified programmatically, and both-language widget geometry and colors passed.
 - Windows validation used programmatic Tk geometry checks rather than manual
   visual inspection or changing the physical display scaling setting.
@@ -314,4 +329,4 @@ no pixel screenshot or packaging build was performed.
 ## Version Consistency
 
 `version.py`, the `Version:` header in `architecture.md`, and the
-`changelog.md` release entry all specify **1.29.0**.
+`changelog.md` release entry all specify **1.30.0**.

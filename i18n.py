@@ -179,7 +179,9 @@ TRANSLATIONS: dict[str, dict[str, str]] = {
             "value, so they remain listed and counted but are excluded from "
             "its average. This one-way average is an "
             "estimate assuming a symmetric path, not the RTT-based Average "
-            "in Metrics."
+            "in Metrics. The right-hand readout shows the UTC clock time "
+            "minus this average, estimating when the first request packet "
+            "reaches the server."
         ),
         "rtt_benchmarks_title": "General RTT Benchmarks",
         "rtt_range_best": "Best (< 20 ms)",
@@ -571,7 +573,8 @@ TRANSLATIONS: dict[str, dict[str, str]] = {
             "連續三次 TCP 失敗後重新解析。可捲動逐次探測清單顯示 V = 該次探測有效的 "
             "DNS 時間 + 網站 TCP RTT/2。逐次探測清單會記錄每個結果套用時有效的 DNS 時間；"
             "失敗探測沒有延遲數值，因此會列出並計入次數，但不納入平均值。此單程平均是假設來回路徑對稱的"
-            "估算，並非指標面板中以 RTT 計算的平均值。"
+            "估算，並非指標面板中以 RTT 計算的平均值。右側讀數會以 UTC 時間減去此平均值，"
+            "估算第一個請求封包到達伺服器的時間。"
         ),
         "rtt_benchmarks_title": "一般往返時間基準",
         "rtt_range_best": "最佳（< 20 毫秒）",

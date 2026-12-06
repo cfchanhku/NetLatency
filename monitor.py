@@ -134,6 +134,16 @@ def format_timestamp_ms(dt: datetime | None = None) -> str:
     return timestamp.strftime("%Y-%m-%d %H:%M:%S.%f")[:-3]
 
 
+def format_clock_ms(dt: datetime) -> str:
+    """Format a datetime as HH:MM:SS.mmm."""
+    return dt.strftime("%H:%M:%S.%f")[:-3]
+
+
+def subtract_milliseconds(dt: datetime, milliseconds: float) -> datetime:
+    """Subtract milliseconds from a datetime without changing its timezone."""
+    return dt - timedelta(milliseconds=milliseconds)
+
+
 def advance_timestamp_ms(timestamp: datetime, elapsed_seconds: float) -> str:
     """Format a timestamp advanced by elapsed monotonic time."""
     return format_timestamp_ms(

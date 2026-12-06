@@ -247,6 +247,8 @@ def _make_app():
     app._path_probe_title_var = FakeVar("")
     app._path_probe_average_var = FakeVar("")
     app._path_probe_average_unit_var = FakeVar("")
+    app._path_clock_expression_var = FakeVar("")
+    app._path_clock_result_var = FakeVar("")
     app.path_frame = FakeWidget()
     app.path_probe_title = FakeWidget()
     app.path_probe_text = FakeText(
@@ -1226,6 +1228,124 @@ def test_host_active_indicator_is_safe_when_disabled_and_idempotent():
         app.root.destroy()
 
 
+def test_path_clock_panel_uses_utc_and_localizes_average(monkeypatch):
+    fixed_time = datetime(
+        2026,
+        12,
+        4,
+        8,
+        15,
+        30,
+        500000,
+        tzinfo=timezone(timedelta(hours=8)),
+    )
+    monkeypatch.setattr(app_module, "hko_now", lambda _offset: fixed_time)
+    original_language = app_module.i18n.get_language()
+    app_module.i18n.set_language("en")
+    try:
+        app = app_module.LatencyApp()
+    except app_module.tk.TclError as exc:
+        app_module.i18n.set_language(original_language)
+        pytest.skip(f"Tk display unavailable: {exc}")
+
+    try:
+        app._hko_offset = 100.0
+        app._path_average_1way_ms = 12.4
+        style = app_module.ttk.Style(app.root)
+        expected_now = fixed_time.astimezone(timezone.utc)
+        for language in ("en", "zh_HK"):
+            app_module.i18n.set_language(language)
+            app._refresh_path_clock_panel()
+            average = app_module.i18n.t("path_probe_ms_value").format(
+                value="12.4"
+            )
+            assert app._path_clock_expression_var.get() == (
+                f"{app_module.monitor.format_clock_ms(expected_now)}"
+                f" - {average}"
+            )
+            assert app._path_clock_result_var.get() == (
+                app_module.monitor.format_clock_ms(
+                    app_module.monitor.subtract_milliseconds(
+                        expected_now, 12.4
+                    )
+                )
+            )
+            for label in (
+                app.path_clock_expression,
+                app.path_clock_result,
+            ):
+                assert label.cget("style") == "KpiValue.TLabel"
+                assert label.winfo_ismapped()
+                font = app_module.tkfont.Font(
+                    root=app.root,
+                    font=style.lookup(label.cget("style"), "font"),
+                )
+                average_font = app_module.tkfont.Font(
+                    root=app.root,
+                    font=style.lookup("KpiValue.TLabel", "font"),
+                )
+                assert font.actual("weight") == "bold"
+                assert font.actual("size") == 24
+                assert style.lookup(
+                    label.cget("style"), "foreground"
+                ) == app_module.KPI_VALUE_COLOR
+                assert (
+                    font.actual("weight"),
+                    font.actual("size"),
+                ) == (
+                    average_font.actual("weight"),
+                    average_font.actual("size"),
+                )
+
+        app._path_average_1way_ms = None
+        app._refresh_path_clock_panel()
+        assert app._path_clock_expression_var.get() == "—"
+        assert app._path_clock_result_var.get() == "—"
+    finally:
+        app._on_close()
+        app_module.i18n.set_language(original_language)
+
+
+def test_tick_hko_clock_refreshes_path_clock_and_reschedules(monkeypatch):
+    fixed_time = datetime(
+        2026,
+        12,
+        4,
+        8,
+        15,
+        30,
+        500000,
+        tzinfo=timezone(timedelta(hours=8)),
+    )
+    monkeypatch.setattr(app_module, "hko_now", lambda _offset: fixed_time)
+    app = _make_app()
+    app._hko_offset = 100.0
+    app._path_average_1way_ms = 12.4
+    app._running.set()
+
+    app._tick_hko_clock()
+
+    now_utc = fixed_time.astimezone(timezone.utc)
+    formatted_average = pathmetrics.format_ms(12.4, digits=1)
+    assert formatted_average is not None
+    assert app._path_clock_expression_var.get() == (
+        f"{app_module.monitor.format_clock_ms(now_utc)} - "
+        f"{formatted_average}"
+    )
+    assert app._path_clock_result_var.get() == (
+        app_module.monitor.format_clock_ms(
+            app_module.monitor.subtract_milliseconds(now_utc, 12.4)
+        )
+    )
+    assert app._time_value_var.get() == "2026-12-04 08:15:30.500"
+    assert app.root.after_calls[-1][0] == 100
+    assert app.root.after_calls[-1][1] == app._tick_hko_clock
+    scheduled_count = len(app.root.after_calls)
+    app._running.clear()
+    app._tick_hko_clock()
+    assert len(app.root.after_calls) == scheduled_count
+
+
 def test_metrics_heading_retranslates_and_fits_default_window():
     original_language = app_module.i18n.get_language()
     app_module.i18n.set_language("en")
@@ -1327,16 +1447,51 @@ def test_metrics_heading_retranslates_and_fits_default_window():
                 "SectionTitle.TLabelframe"
             )
             assert len(app.lan_frame.winfo_children()) == 2
-            assert len(app.path_frame.winfo_children()) == 3
+            assert len(app.path_frame.winfo_children()) == 2
+            assert app.path_frame.winfo_children() == [
+                app.path_probe_title,
+                app.path_body,
+            ]
+            assert app.path_body.master is app.path_frame
+            assert app.path_body.grid_info()["row"] == 1
+            assert app.path_left.master is app.path_body
+            assert app.path_clock_card.master is app.path_body
             assert int(app.path_probe_title.grid_info()["row"]) == 0
-            assert int(app.path_probe_text.master.grid_info()["row"]) == 1
-            assert int(app.path_average_card.grid_info()["row"]) == 2
+            assert app.path_probe_text.master.master is app.path_left
+            assert int(app.path_probe_text.master.grid_info()["row"]) == 0
+            assert int(app.path_average_card.grid_info()["row"]) == 1
+            assert app.path_average_card.master is app.path_left
+            if app._path_clock_stacked:
+                assert app._body_canvas.winfo_width() < 760
+                assert app.path_clock_card.grid_info()["row"] == 1
+                assert app.path_clock_card.grid_info()["columnspan"] == 2
+            else:
+                assert app._body_canvas.winfo_width() >= 760
+                assert app.path_clock_card.grid_info()["row"] == 0
+                assert app.path_clock_card.grid_info()["column"] == 1
+            assert app.path_clock_expression.master is app.path_clock_card
+            assert app.path_clock_result.master is app.path_clock_card
+            assert app.path_clock_expression.winfo_ismapped()
+            assert app.path_clock_result.winfo_ismapped()
+            if not app._path_clock_stacked:
+                assert app.path_clock_card.winfo_rootx() >= (
+                    app.path_left.winfo_rootx()
+                    + app.path_left.winfo_width()
+                )
             assert app.path_probe_average.master is app.path_average_card
             assert app.path_average_caption.master is app.path_average_card
             assert app.path_average_flow.master is app.path_average_card
             assert app.path_average_unit.master is app.path_average_card
             assert app.path_probe_average.winfo_ismapped()
             assert app.path_average_unit.winfo_ismapped()
+            assert app.path_clock_expression.winfo_ismapped()
+            assert app.path_clock_result.winfo_ismapped()
+            assert app.path_clock_expression.cget("style") == (
+                "KpiValue.TLabel"
+            )
+            assert app.path_clock_result.cget("style") == (
+                "KpiValue.TLabel"
+            )
             section_font = app_module.tkfont.Font(
                 root=app.root,
                 font=style.lookup(
@@ -1416,6 +1571,25 @@ def test_metrics_heading_retranslates_and_fits_default_window():
             assert total_font.measure(
                 app._path_probe_average_var.get()
             ) <= app.path_probe_average.winfo_width()
+            for label, variable in (
+                (
+                    app.path_clock_expression,
+                    app._path_clock_expression_var,
+                ),
+                (
+                    app.path_clock_result,
+                    app._path_clock_result_var,
+                ),
+            ):
+                assert label.winfo_height() >= label.winfo_reqheight() - 1
+                assert total_font.measure(variable.get()) <= (
+                    int(label.cget("wraplength"))
+                    * max(
+                        1,
+                        label.winfo_height()
+                        // total_font.metrics("linespace"),
+                    )
+                )
             assert app.path_probe_average.winfo_rootx() + (
                 app.path_probe_average.winfo_width()
             ) <= (

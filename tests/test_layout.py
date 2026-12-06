@@ -32,6 +32,28 @@ def test_initial_window_fits_content_in_both_languages(monkeypatch):
             try:
                 root = window.root
                 root.update()
+                assert len(window.path_frame.winfo_children()) == 2
+                assert window.path_frame.winfo_children() == [
+                    window.path_probe_title,
+                    window.path_body,
+                ]
+                assert window.path_body.master is window.path_frame
+                assert window.path_body.grid_info()["row"] == 1
+                assert window.path_left.master is window.path_body
+                assert window.path_clock_card.master is window.path_body
+                assert window.path_left.grid_info()["row"] == 0
+                assert window.path_left.grid_info()["column"] == 0
+                assert window.path_clock_card.grid_info()["row"] == 0
+                assert window.path_clock_card.grid_info()["column"] == 1
+                assert not window._path_clock_stacked
+                assert window.path_clock_card.winfo_rootx() >= (
+                    window.path_left.winfo_rootx()
+                    + window.path_left.winfo_width()
+                )
+                assert window.path_clock_expression.winfo_ismapped()
+                assert window.path_clock_result.winfo_ismapped()
+                assert window._path_clock_expression_var.get() == "—"
+                assert window._path_clock_result_var.get() == "—"
                 required = window._required_content_size()
                 usable = window._screen_usable_size()
                 if required[0] > usable[0] or required[1] > usable[1]:
@@ -257,6 +279,16 @@ def test_main_window_layout_scales_and_scrolls(monkeypatch):
             probe_text = window.path_probe_text.get("1.0", "end-1c")
             assert window.root.winfo_width() == 480
             assert window.root.winfo_height() == 640
+            assert window._path_clock_stacked
+            assert window.path_left.grid_info()["row"] == 0
+            assert window.path_left.grid_info()["column"] == 0
+            assert window.path_left.grid_info()["columnspan"] == 2
+            assert window.path_clock_card.grid_info()["row"] == 1
+            assert window.path_clock_card.grid_info()["column"] == 0
+            assert window.path_clock_card.grid_info()["columnspan"] == 2
+            assert window.path_clock_card.grid_info()["pady"] == (6, 0)
+            assert window.path_clock_expression.winfo_ismapped()
+            assert window.path_clock_result.winfo_ismapped()
             assert window.metrics_header_frame.winfo_ismapped()
             assert window.metrics_heading_label.winfo_ismapped()
             assert window._pips_canvas.winfo_ismapped()
@@ -357,6 +389,36 @@ def test_main_window_layout_scales_and_scrolls(monkeypatch):
             assert window.path_average_card.winfo_width() <= (
                 window.path_frame.winfo_width()
             )
+            clock_font = app_module.tkfont.Font(
+                root=root,
+                font=style.lookup("KpiValue.TLabel", "font"),
+            )
+            for label, variable in (
+                (
+                    window.path_clock_expression,
+                    window._path_clock_expression_var,
+                ),
+                (
+                    window.path_clock_result,
+                    window._path_clock_result_var,
+                ),
+            ):
+                assert label.winfo_height() >= label.winfo_reqheight() - 1
+                assert clock_font.measure(variable.get()) <= (
+                    int(label.cget("wraplength"))
+                    * max(
+                        1,
+                        label.winfo_height()
+                        // clock_font.metrics("linespace"),
+                    )
+                )
+                assert label.winfo_rootx() >= (
+                    window.path_clock_card.winfo_rootx()
+                )
+                assert label.winfo_rootx() + label.winfo_width() <= (
+                    window.path_clock_card.winfo_rootx()
+                    + window.path_clock_card.winfo_width()
+                )
             for label in (
                 window.path_average_caption,
                 window.path_average_flow,
@@ -501,8 +563,12 @@ def test_main_window_layout_scales_and_scrolls(monkeypatch):
                     for label in (
                         window.path_average_caption,
                         window.path_average_flow,
+                        window.path_clock_expression,
+                        window.path_clock_result,
                     )
                 )
+                assert window.path_clock_card.grid_info()["row"] == 1
+                assert window.path_clock_card.grid_info()["columnspan"] == 2
                 bounds = window._body_canvas.bbox("all")
                 assert bounds is not None
                 assert (

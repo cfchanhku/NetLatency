@@ -2,7 +2,17 @@
 
 All notable changes to this project are documented here. This project follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
-Version: 1.29.0
+Version: 1.30.0
+
+## [1.30.0] - 2026-12-04
+
+### Changed
+
+- Split Request Path into a left-side history and average tile and a
+  right-side UTC-minus-average readout.
+- Added the UTC estimate of when the first request packet reaches the server.
+- Added a responsive stacked layout for narrower windows.
+- Updated Request Path state, timing, layout, and formatting tests.
 
 ## [1.29.0] - 2026-12-04
 

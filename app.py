@@ -264,6 +264,7 @@ class LatencyApp:
         self._body_window: int | None = None
         self._main_scroll_tag = "LatencyMainWindowScroll"
         self._layout_initialized = False
+        self._path_clock_stacked = False
         self._report_win: ReportWindow | None = None
 
         self._total = 0
@@ -289,6 +290,8 @@ class LatencyApp:
         self._path_probe_title_var = tk.StringVar(value="")
         self._path_probe_average_var = tk.StringVar(value="")
         self._path_probe_average_unit_var = tk.StringVar(value="")
+        self._path_clock_expression_var = tk.StringVar(value="")
+        self._path_clock_result_var = tk.StringVar(value="")
         self._verdict_var = tk.StringVar(value=i18n.t("verdict_pending"))
         self._hko_offset: float | None = None
         self._ntp_consecutive_failures = 0
@@ -480,12 +483,17 @@ class LatencyApp:
             wraplength=430,
         )
         self.path_probe_title.grid(row=0, column=0, sticky="ew", pady=(2, 0))
-        path_probe_frame = ttk.Frame(self.path_frame)
-        path_probe_frame.grid(
-            row=1,
-            column=0,
-            sticky="ew",
-        )
+        self.path_body = ttk.Frame(self.path_frame)
+        self.path_body.grid(row=1, column=0, sticky="ew")
+        self.path_body.columnconfigure(0, minsize=304, weight=1)
+        self.path_body.columnconfigure(1, minsize=432, weight=0)
+        self.path_body.rowconfigure(0, weight=1)
+        self.path_left = ttk.Frame(self.path_body)
+        self.path_left.grid(row=0, column=0, sticky="nsew")
+        self.path_left.columnconfigure(0, weight=1)
+        self.path_left.rowconfigure(0, weight=1)
+        path_probe_frame = ttk.Frame(self.path_left)
+        path_probe_frame.grid(row=0, column=0, sticky="ew")
         path_probe_frame.columnconfigure(0, weight=1)
         self.path_probe_text = tk.Text(
             path_probe_frame,
@@ -514,11 +522,11 @@ class LatencyApp:
             yscrollcommand=self.path_probe_scrollbar.set
         )
         self.path_average_card = ttk.Frame(
-            self.path_frame,
+            self.path_left,
             style="KpiCard.TFrame",
         )
         self.path_average_card.grid(
-            row=2,
+            row=1,
             column=0,
             sticky="ew",
             pady=(4, 2),
@@ -592,6 +600,34 @@ class LatencyApp:
             padx=(8, 8),
             pady=(0, 4),
         )
+        self.path_clock_card = ttk.Frame(
+            self.path_body,
+            style="KpiCard.TFrame",
+            padding=(10, 6),
+        )
+        self.path_clock_card.grid(
+            row=0,
+            column=1,
+            sticky="nsew",
+            padx=(8, 0),
+        )
+        self.path_clock_card.columnconfigure(0, weight=1)
+        self.path_clock_expression = ttk.Label(
+            self.path_clock_card,
+            textvariable=self._path_clock_expression_var,
+            anchor="w",
+            style="KpiValue.TLabel",
+            wraplength=440,
+        )
+        self.path_clock_expression.grid(row=0, column=0, sticky="ew")
+        self.path_clock_result = ttk.Label(
+            self.path_clock_card,
+            textvariable=self._path_clock_result_var,
+            anchor="w",
+            style="KpiValue.TLabel",
+            wraplength=440,
+        )
+        self.path_clock_result.grid(row=1, column=0, sticky="ew")
 
         self.metrics_header_frame = ttk.Frame(content)
         self.metrics_header_frame.pack(fill="x", pady=(10, 0))
@@ -775,9 +811,51 @@ class LatencyApp:
             return
         self._layout_job = self.root.after_idle(self._sync_body_layout)
 
-    def _update_wraplengths(self, viewport_width: int) -> None:
+    def _update_wraplengths(self, viewport_width: int) -> bool:
         if viewport_width < 100:
-            return
+            return False
+        stacked = viewport_width < 760
+        if (
+            self._layout_initialized
+            and self.root.winfo_ismapped()
+            and stacked != self._path_clock_stacked
+        ):
+            self._path_clock_stacked = stacked
+            if stacked:
+                self.path_body.columnconfigure(0, minsize=0)
+                self.path_body.columnconfigure(1, minsize=0)
+                self.path_left.grid_configure(
+                    row=0,
+                    column=0,
+                    columnspan=2,
+                    sticky="ew",
+                )
+                self.path_clock_card.grid_configure(
+                    row=1,
+                    column=0,
+                    columnspan=2,
+                    sticky="ew",
+                    padx=0,
+                    pady=(6, 0),
+                )
+            else:
+                self.path_body.columnconfigure(0, minsize=304)
+                self.path_body.columnconfigure(1, minsize=432)
+                self.path_left.grid_configure(
+                    row=0,
+                    column=0,
+                    columnspan=1,
+                    sticky="nsew",
+                )
+                self.path_clock_card.grid_configure(
+                    row=0,
+                    column=1,
+                    columnspan=1,
+                    sticky="nsew",
+                    padx=(8, 0),
+                    pady=0,
+                )
+            return True
         width = max(1, viewport_width - 12)
         title_width = max(
             1,
@@ -804,16 +882,34 @@ class LatencyApp:
         path_width = self.path_frame.winfo_width()
         if path_width >= 100:
             path_wrap = max(1, path_width - 12)
-            for label in (self.path_probe_title,):
-                if int(label.cget("wraplength") or 0) != path_wrap:
-                    label.configure(wraplength=path_wrap)
-            card_wrap = max(1, path_width - 40)
+            if int(self.path_probe_title.cget("wraplength") or 0) != (
+                path_wrap
+            ):
+                self.path_probe_title.configure(wraplength=path_wrap)
+
+        left_width = self.path_left.winfo_width()
+        if left_width >= 100:
+            card_wrap = max(1, left_width - 24)
             for label in (
                 self.path_average_caption,
                 self.path_average_flow,
             ):
                 if int(label.cget("wraplength") or 0) != card_wrap:
                     label.configure(wraplength=card_wrap)
+        if self._path_clock_stacked:
+            clock_wrap = max(1, self.path_body.winfo_width() - 20)
+        else:
+            clock_wrap = min(
+                440,
+                max(1, self.path_clock_card.winfo_width() - 20),
+            )
+        for label in (
+            self.path_clock_expression,
+            self.path_clock_result,
+        ):
+            if int(label.cget("wraplength") or 0) != clock_wrap:
+                label.configure(wraplength=clock_wrap)
+        return False
 
     def _sync_body_layout(self) -> None:
         self._layout_job = None
@@ -822,7 +918,9 @@ class LatencyApp:
         canvas = self._body_canvas
         viewport_width = max(1, canvas.winfo_width())
         viewport_height = max(1, canvas.winfo_height())
-        self._update_wraplengths(viewport_width)
+        if self._update_wraplengths(viewport_width):
+            self._schedule_body_layout_sync()
+            return
         self._body_frame.update_idletasks()
         self._body_frame.update_idletasks()
         requested_height = self._body_frame.winfo_reqheight()
@@ -1340,6 +1438,7 @@ class LatencyApp:
             self._path_probe_average_var.set(i18n.t("path_pending"))
             self._path_probe_average_unit_var.set("")
             self.path_average_unit.grid_remove()
+            self._refresh_path_clock_panel()
             return
 
         self._path_probe_average_var.set(
@@ -1349,6 +1448,34 @@ class LatencyApp:
             i18n.t("path_average_unit")
         )
         self.path_average_unit.grid()
+        self._refresh_path_clock_panel()
+
+    def _current_utc_datetime(self) -> datetime:
+        if self._hko_offset is not None:
+            return hko_now(self._hko_offset).astimezone(timezone.utc)
+        return datetime.now(timezone.utc)
+
+    def _refresh_path_clock_panel(self) -> None:
+        average = self._path_average_1way_ms
+        formatted_average = pathmetrics.format_ms(average, digits=1)
+        if average is None or formatted_average is None:
+            pending = i18n.t("path_pending")
+            self._path_clock_expression_var.set(pending)
+            self._path_clock_result_var.set(pending)
+            return
+
+        now = self._current_utc_datetime()
+        localized_average = i18n.t("path_probe_ms_value").format(
+            value=formatted_average[:-3]
+        )
+        self._path_clock_expression_var.set(
+            f"{monitor.format_clock_ms(now)} - {localized_average}"
+        )
+        self._path_clock_result_var.set(
+            monitor.format_clock_ms(
+                monitor.subtract_milliseconds(now, average)
+            )
+        )
 
     def _format_probe_path_entry(self, probe: dict[str, object]) -> str:
         if probe.get("failed"):
@@ -1486,6 +1613,7 @@ class LatencyApp:
                     format_timestamp_ms(hko_now(self._hko_offset))
                 )
 
+            self._refresh_path_clock_panel()
             if self._status_key == "ntp_status":
                 self._render_ntp_status()
         except Exception as exc:
