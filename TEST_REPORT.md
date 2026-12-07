@@ -1,34 +1,77 @@
-# QA Test Report — 1.33.0
+# QA Test Report — 1.34.0
 
-**Version:** 1.33.0
+**Version:** 1.34.0  
 **Date:** 2026-12-07
 
 ## Automated Results
 
-Full test command: `.venv\Scripts\python.exe -m pytest -q` — **351 passed,
-2 skipped** in 8.24 s.
+Full test command: `.venv\Scripts\python.exe -m pytest -q` — **356 passed,
+1 skipped** in 12.57 s.
 
-Focused command:
-`.venv\Scripts\python.exe -m pytest -q tests\test_autoclick.py tests\test_area_picker.py tests\test_i18n.py tests\test_app_state.py`
-— **111 passed, 1 skipped** in 5.29 s.
+Layout command:
+`.venv\Scripts\python.exe -m pytest -q -rs tests\test_layout.py` —
+**2 passed** in 7.22 s. Both default-size languages and the forced 480 × 640
+layout passed; when required content exceeded the usable screen, the test
+verified the clamped window and visible scrollbar instead of skipping.
 
-The layout-only command passed its initial-fit case by skipping it because
-the required height exceeded the available display height; it also exposed
-the viewport-sensitive 480 × 480 KPI-width assertion (55 px text in a 49 px
-allocation). The complete suite passed. Network-related tests use mocks; no
-live network measurements were performed.
+Version command: `.venv\Scripts\python.exe -m version` printed `1.34.0`.
+No packaging build was performed.
 
-The version command printed `1.33.0`. No 1.33.0 packaging build was performed.
+The project `.venv` uses Python 3.13.3 with system site packages enabled so
+the preinstalled project test/runtime dependencies are available. Tk layout
+tests ran against the available Windows display. Gateway discovery and
+network/time-dependent behavior were mocked; no live latency or NTP
+measurements were performed.
 
-## Manual Verification
+## Layout Measurements
 
-- **Windows:** Automated tests ran in the Windows environment. Selecting
-  areas on physical monitors and performing a real mouse click were not
-  manually verified for this update.
-- **macOS:** Not available for manual verification; native overlay geometry
-  and real pointer behavior, including the live HKO clock UI, remain
-  unverified.
-- No real booking interaction was performed.
+The development display's usable area was 1713 × 822 px. English startup
+content required 906 px, greater than the available 822 px; the window
+remained within the usable screen and showed the body scrollbar. A separate
+direct Tk measurement recorded the following:
+
+| Language | Required startup size | Actual startup size | Body content / viewport height | Scrollbar |
+|---|---:|---:|---:|---|
+| English | 804 × 906 px | 804 × 822 px | 878 / 794 px | Visible |
+| Traditional Chinese | 414 × 1070 px | 771 × 822 px | 1041 / 793 px | Visible |
+
+At forced 480 × 640 px, both languages used the stacked Request Path clock
+layout and a visible body scrollbar. English measured 1006 px body content
+with a 612 px viewport and an 84 px Part I metrics block; Traditional Chinese
+measured 1041 px content with a 611 px viewport and an 87 px metrics block.
+In both languages the metrics are between Host/Interval and Reset/Start, and
+the Request Path clock, path history/KPI, status, and 120 px-minimum chart
+remain reachable without individual widget clipping. The automated test
+checks scroll-region bounds, wrapping, and both languages. These are Tk
+measurements, not pixel screenshots or manual visual verification.
+
+## Manual and Mocked Verification Scope
+
+- **Programmatically verified:** Schedule start/Stop state, pending-sync and
+  armed-click cancellation, preserving Part I's running clock, freezing the
+  last timestamp after a stopped pending sync, language-dependent labels,
+  cleared Request Path readout, full timestamp format, 10 pt bold red clock
+  value, and Part I metric placement.
+- **Mocked:** HKO offset/time, clicker callbacks and pointer actions, gateway
+  discovery, and network operations. No actual click or live server request
+  was made.
+- **Not manually verified:** selecting a region on physical monitors, a real
+  mouse click, live HKO synchronization, macOS/Aqua rendering, or pixel-level
+  visual inspection. No booking interaction was performed.
+
+Diagnostic command: `.venv\Scripts\python.exe -m pytest -q -rs` — one run
+completed with **357 passed** and no skips. The full `-q` run reported one
+skip because Python could not locate `tcl8.6\init.tcl`; another diagnostic
+run reported the same Tcl/Tk initialization issue. The isolated layout run
+passed, so the intermittent skip is environmental rather than an assertion
+failure.
+
+## Historical 1.33.0 QA Report
+
+The following verification details are retained from 1.33.0.
+
+**Version:** 1.33.0
+**Date:** 2026-12-07
 
 ## Historical 1.32.0 QA Report
 

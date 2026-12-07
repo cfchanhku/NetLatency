@@ -2,18 +2,18 @@
 
 A personal desktop network latency monitor for a public booking website. It measures site TCP latency, reports DNS and router-to-site path diagnostics, and displays Hong Kong Observatory time via NTP. It does not automate bookings or improve booking success rates.
 
-Below the header, mode, and host/interval controls, the main window places
-Reset/Start, **Atomic Clock (HK Observatory)**, Request Path, the Metrics
-heading and pips, the Metrics box, Local Network, the assessment, the chart,
-and Help/status. The running Average is drawn on the chart and included in
-reports, not shown in the Metrics box.
+Below the header and Part I recording-mode row, the main window places the
+Host/Interval controls, five metric values and six-pip indicator, Reset/Start,
+**Atomic Clock (HK Observatory)**, Part II Scheduled Click, Request Path,
+Local Network, the assessment, the chart, and Help/status. The metrics are
+inside Part I above Reset/Start; there is no separate Metrics section. The
+running Average is drawn on the chart and included in reports, but is not one
+of the five displayed metric values.
 
 The clock caption and time value are bold; red is visual emphasis only, not a
-time-sync health indicator. The Request Path, Metrics, and Local Network
-section titles are bold at 10 pt. A clear line of space precedes the clock,
-Request Path, and Metrics heading, while the Metrics heading sits directly
-on its box. The Request Path history list is black with green text, and a
-line of space precedes Local Network.
+time-sync health indicator. The Request Path and Local Network section
+titles are bold at 10 pt. The Request Path history list is black with green
+text, and a line of space precedes Local Network.
 
 The visible Request Path panel includes:
 
@@ -24,9 +24,12 @@ The visible Request Path panel includes:
   RTT, shown with its DNS and path components as an estimate.
 
 A scrollable per-probe list and a compact dark average-latency KPI card stay
-in the left column. The right column shows the current UTC time minus the
-one-way average, estimating when the first request packet reaches the server.
-The two columns stack on narrower windows.
+in the left column. The right column shows the Atomic Clock with the same
+bold 10 pt prefix and red full timestamp (`YYYY-MM-DD HH:MM:SS.mmm`) as
+Part I, followed by the current UTC time minus the one-way average. The two
+columns stack on narrower windows. Schedule start clears any prior
+UTC-minus-average readout; it remains clear while Part I is idle to avoid
+showing stale values.
 
 Read this as the estimated time from Start until the first request packet
 reaches the server, not the time for the server to finish responding.
@@ -59,10 +62,11 @@ started.
    **Cancel** or press **Escape** to clear the current selection so you can
    reselect an area.
 4. Press **Schedule start** to synchronize HKO time if necessary and schedule
-   one left click at the center of the selected rectangle. The live HKO clock
-   appears in the right panel of Request Path. Use **Test Click** for an
-   immediate click at the same center. The separate Scheduled Click
-   **Cancel** button cancels a pending schedule.
+   one left click at the center of the selected rectangle. The button changes
+   to **Stop** while Part II is active; press it to cancel a pending sync or
+   armed click. When Part I is idle, this also stops the HKO tick and freezes
+   its last displayed time. If Part I is running, its clock continues
+   undisturbed. Use **Test Click** for an immediate click at the same center.
 
 The clicker does not submit bookings or interact with booking workflows.
 

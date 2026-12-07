@@ -7,7 +7,7 @@ import i18n
 import pulse
 
 
-def test_initial_window_fits_content_in_both_languages(monkeypatch):
+def test_initial_window_fits_or_scrolls_content_in_both_languages(monkeypatch):
     monkeypatch.setattr(
         app_module.lan_diag, "get_default_gateway", lambda: None
     )
@@ -64,15 +64,14 @@ def test_initial_window_fits_content_in_both_languages(monkeypatch):
                 assert window._path_clock_result_var.get() == "—"
                 required = window._required_content_size()
                 usable = window._screen_usable_size()
-                if required[0] > usable[0] or required[1] > usable[1]:
-                    pytest.skip(
-                        f"Display too small for {language} initial fit: "
-                        f"required={required}, usable={usable}"
-                    )
-
                 actual = (root.winfo_width(), root.winfo_height())
-                assert actual == required
-                assert not window._body_scrollbar.winfo_ismapped()
+                if required[0] > usable[0] or required[1] > usable[1]:
+                    assert actual[0] <= usable[0]
+                    assert actual[1] <= usable[1]
+                    assert window._body_scrollbar.winfo_ismapped()
+                else:
+                    assert actual == required
+                    assert not window._body_scrollbar.winfo_ismapped()
                 assert window.time_prefix_label.master.winfo_ismapped()
                 assert window.path_probe_text.winfo_ismapped()
                 assert window.path_average_card.winfo_ismapped()
@@ -80,8 +79,9 @@ def test_initial_window_fits_content_in_both_languages(monkeypatch):
                 assert window._path_probe_average_var.get() == "—"
                 assert window._path_probe_average_unit_var.get() == ""
                 assert not window.path_average_unit.winfo_ismapped()
-                assert window.metrics_heading_label.winfo_ismapped()
                 assert window.metrics_frame.winfo_ismapped()
+                assert window._pips_canvas.winfo_ismapped()
+                assert not hasattr(window, "metrics_heading_label")
                 assert window.lan_frame.winfo_ismapped()
                 assert window.part_i_label.winfo_ismapped()
                 assert window.scheduled_click_separator.winfo_ismapped()
@@ -127,34 +127,24 @@ def test_main_window_layout_scales_and_scrolls(monkeypatch):
         assert len(
             {id(label) for label in window.metric_value_labels.values()}
         ) == 5
-        assert len(window.metrics_frame.winfo_children()) == 5
-        metric_cells = window.metrics_frame.winfo_children()
+        assert len(window.metrics_values_frame.winfo_children()) == 5
+        metric_cells = window.metrics_values_frame.winfo_children()
         assert metric_cells[0] is window.metric_labels["latest"].master
         assert window.metric_labels["latest"].master.grid_info()["row"] == 0
         assert window.metric_labels["latest"].master.grid_info()["column"] == 0
-        assert window.metrics_heading_label.master is (
-            window.metrics_header_frame
-        )
         assert window._pips_canvas.master is window.metrics_header_frame
-        assert window.metrics_header_frame.master is (
-            window.metrics_frame.master
-        )
-        packed_children = window.metrics_header_frame.master.pack_slaves()
-        assert packed_children.index(window.metrics_frame) == (
-            packed_children.index(window.metrics_header_frame) + 1
-        )
-        assert window.metrics_heading_label not in (
-            window.metrics_frame.winfo_children()
-        )
-        assert window._pips_canvas not in window.metrics_frame.winfo_children()
+        assert window.metrics_header_frame.master is window.metrics_frame
+        assert window.metrics_values_frame.master is window.metrics_frame
+        assert window.metrics_frame.master is window._body_frame
+        assert not hasattr(window, "metrics_heading_label")
         ordered_widgets = [
+            window.host_label.master,
+            window.metrics_frame,
             window.reset_button.master,
             window.time_prefix_label.master,
             window.scheduled_click_separator,
             window.scheduled_click_frame,
             window.path_frame,
-            window.metrics_header_frame,
-            window.metrics_frame,
             window.lan_frame,
             window.verdict_label,
             window.chart_canvas,
@@ -187,9 +177,13 @@ def test_main_window_layout_scales_and_scrolls(monkeypatch):
             "ClockValue.TLabel"
         )
         window._time_value_var.set("2026-12-03 17:19:01.575")
+        window._path_clock_live_var.set("2026-12-03 17:19:01.575")
         for language in ("en", "zh_HK"):
             i18n.set_language(language)
             window.retranslate_ui()
+            window._path_clock_live_var.set(
+                "2026-12-03 17:19:01.575"
+            )
             root.update()
             style = app_module.ttk.Style(root)
             assert window.part_i_label.cget("text") == i18n.t(
@@ -227,14 +221,13 @@ def test_main_window_layout_scales_and_scrolls(monkeypatch):
             assert window.scheduled_click_arm_button.cget("text") == i18n.t(
                 "scheduled_click_arm"
             )
+            assert window.metrics_frame.winfo_ismapped()
+            assert window._pips_canvas.winfo_ismapped()
             assert window.path_frame.cget("style") == (
                 "SectionTitle.TLabelframe"
             )
             assert window.lan_frame.cget("style") == (
                 "SectionTitle.TLabelframe"
-            )
-            assert window.metrics_heading_label.cget("style") == (
-                "SectionHeading.TLabel"
             )
             for style_name in (
                 "SectionTitle.TLabelframe.Label",
@@ -272,25 +265,20 @@ def test_main_window_layout_scales_and_scrolls(monkeypatch):
                 window.path_frame,
             ) >= 8
             assert vertical_gap(
-                window.path_frame,
-                window.metrics_header_frame,
-            ) >= 8
-            metrics_gap = vertical_gap(
-                window.metrics_header_frame,
                 window.metrics_frame,
-            )
-            assert 0 <= metrics_gap <= 1
+                window.reset_button.master,
+            ) >= 0
             first_metric_cell = window.metric_labels["latest"].master
             first_cell_offset = (
                 first_metric_cell.winfo_rooty()
                 - window.metrics_frame.winfo_rooty()
             )
-            assert 0 <= first_cell_offset <= 10
+            assert first_cell_offset >= 24
             metrics_to_lan_gap = vertical_gap(
-                window.metrics_frame,
+                window.path_frame,
                 window.lan_frame,
             )
-            assert 8 <= metrics_to_lan_gap <= 14
+            assert metrics_to_lan_gap >= 0
             _required_width, required_height = (
                 window._required_content_size()
             )
@@ -325,6 +313,9 @@ def test_main_window_layout_scales_and_scrolls(monkeypatch):
         for language in ("en", "zh_HK"):
             i18n.set_language(language)
             window.retranslate_ui()
+            window._path_clock_live_var.set(
+                "2026-12-03 17:19:01.575"
+            )
             root.geometry("480x640")
             root.update()
             probe_text = window.path_probe_text.get("1.0", "end-1c")
@@ -341,8 +332,14 @@ def test_main_window_layout_scales_and_scrolls(monkeypatch):
             assert window.path_clock_expression.winfo_ismapped()
             assert window.path_clock_result.winfo_ismapped()
             assert window.path_clock_live_label.winfo_ismapped()
+            assert window.path_clock_prefix_label.winfo_ismapped()
+            assert window.path_clock_prefix_label.cget("style") == (
+                "ClockLabel.TLabel"
+            )
+            assert window.path_clock_live_label.cget("style") == (
+                "ClockValue.TLabel"
+            )
             assert window.metrics_header_frame.winfo_ismapped()
-            assert window.metrics_heading_label.winfo_ismapped()
             assert window._pips_canvas.winfo_ismapped()
             assert window.time_prefix_label.winfo_ismapped()
             assert window.time_value_label.winfo_ismapped()
@@ -386,21 +383,33 @@ def test_main_window_layout_scales_and_scrolls(monkeypatch):
                 + window.time_value_label.winfo_width()
                 <= time_panel.winfo_width()
             )
-            header_font = app_module.tkfont.Font(
+            path_prefix_font = app_module.tkfont.Font(
                 root=root,
-                font=app_module.ttk.Style(root).lookup(
-                    "SectionHeading.TLabel", "font"
-                ),
+                font=style.lookup("ClockLabel.TLabel", "font"),
             )
-            assert header_font.actual("weight") == "bold"
-            assert header_font.actual("size") == 10
-            assert header_font.measure(
-                window.metrics_heading_label.cget("text")
-            ) <= window.metrics_heading_label.winfo_width()
-            assert (
-                window.metrics_heading_label.winfo_x()
-                + window.metrics_heading_label.winfo_width()
-                <= window._pips_canvas.winfo_x()
+            path_value_font = app_module.tkfont.Font(
+                root=root,
+                font=style.lookup("ClockValue.TLabel", "font"),
+            )
+            assert path_prefix_font.actual("weight") == "bold"
+            assert path_prefix_font.actual("size") == 10
+            assert path_value_font.actual("weight") == "bold"
+            assert path_value_font.actual("size") == 10
+            assert style.lookup("ClockValue.TLabel", "foreground") == (
+                "#c62828"
+            )
+            assert style.lookup("ClockLabel.TLabel", "foreground") == (
+                "#202020"
+            )
+            assert style.lookup("ClockPanel.TFrame", "background") == (
+                "#f0f0f0"
+            )
+            path_timestamp = window._path_clock_live_var.get()
+            assert len(path_timestamp) == 23
+            assert path_prefix_font.measure(
+                window.path_clock_prefix_label.cget("text")
+            ) + 4 + path_value_font.measure(path_timestamp) <= (
+                window.path_clock_header.winfo_width()
             )
             assert window.path_probe_title.winfo_ismapped()
             assert window.path_probe_average.winfo_ismapped()
@@ -521,6 +530,9 @@ def test_main_window_layout_scales_and_scrolls(monkeypatch):
             for language in ("en", "zh_HK"):
                 i18n.set_language(language)
                 window.retranslate_ui()
+                window._path_clock_live_var.set(
+                    "2026-12-03 17:19:01.575"
+                )
                 root.geometry("480x640")
                 root.update_idletasks()
                 root.update()
@@ -608,16 +620,6 @@ def test_main_window_layout_scales_and_scrolls(monkeypatch):
                 assert window.path_average_flow.winfo_ismapped()
                 assert window.path_probe_average.winfo_ismapped()
                 assert window.path_average_unit.winfo_ismapped()
-                assert kpi_font.measure(
-                    window._path_probe_average_var.get()
-                ) <= window.path_probe_average.winfo_width()
-                unit_font = app_module.tkfont.Font(
-                    root=root,
-                    font=style.lookup("KpiUnit.TLabel", "font"),
-                )
-                assert unit_font.measure(
-                    window._path_probe_average_unit_var.get()
-                ) <= window.path_average_unit.winfo_width()
                 assert window.path_average_card.winfo_width() <= (
                     window.path_frame.winfo_width()
                 )

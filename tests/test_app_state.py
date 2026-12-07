@@ -239,6 +239,7 @@ def _make_app():
     app._hko_offset = 100.0
     app._hko_sync_thread = None
     app._hko_clock_requested = False
+    app._path_clock_readout_enabled = True
     app._pending_scheduled_arm = None
     app._ntp_consecutive_failures = 0
     app._last_ntp_success_monotonic = None
@@ -253,6 +254,7 @@ def _make_app():
     app._path_clock_live_var = FakeVar("")
     app._path_clock_expression_var = FakeVar("")
     app._path_clock_result_var = FakeVar("")
+    app.path_clock_prefix_label = FakeWidget()
     app.path_clock_live_label = FakeWidget()
     app._scheduled_time_var = FakeVar("")
     app._scheduled_area = None
@@ -264,7 +266,7 @@ def _make_app():
     app._scheduled_click_generation = 0
     app._area_picker = None
     app.scheduled_click_area_button = FakeWidget()
-    app.scheduled_click_cancel_button = FakeWidget()
+    app.scheduled_click_arm_button = FakeWidget()
     app.scheduled_click_test_button = FakeWidget()
     app.path_frame = FakeWidget()
     app.path_probe_title = FakeWidget()
@@ -329,7 +331,8 @@ def _prepare_retranslation(app):
     app.help_button = FakeWidget()
     app.lang_button = FakeWidget()
     app.metrics_frame = FakeWidget()
-    app.metrics_heading_label = FakeWidget()
+    app.path_clock_prefix_label = FakeWidget()
+    app.scheduled_click_arm_button = FakeWidget()
     app.time_prefix_label = FakeWidget()
     app.lan_frame = FakeWidget()
     app.path_average_caption = FakeWidget()
@@ -816,7 +819,6 @@ def test_scheduled_click_uses_hko_offset_and_updates_trigger_status(
     app._scheduled_time_var = FakeVar("12:00:01.250")
     app._scheduled_status_var = FakeVar("")
     app._scheduled_status_key = "scheduled_click_idle"
-    app.scheduled_click_cancel_button = FakeWidget()
     app._scheduled_click_generation = 0
     app._hko_offset = 15.0
     reference = datetime(
@@ -866,12 +868,119 @@ def test_scheduled_click_uses_hko_offset_and_updates_trigger_status(
     assert app._scheduled_status_var.get() == (
         "Click failed: pointer access denied"
     )
+    assert app.scheduled_click_arm_button.options["text"] == "Stop"
 
     clicker.on_triggered()
     app._apply_result(app._results.get_nowait())
 
     assert app._scheduled_status_key == "scheduled_click_triggered"
     assert app._scheduled_clicker is None
+
+
+def test_schedule_start_stop_toggle_cancels_pending_sync_and_freezes_clock(
+    monkeypatch,
+):
+    app = _make_app()
+    app._hko_offset = None
+    app._scheduled_area = app_module.RectangleArea(10, 20, 30, 40)
+    app._scheduled_time_var = FakeVar("12:00:01.250")
+    app._time_value_var.set("2026-12-07 12:00:00.000")
+    monkeypatch.setattr(app_module.threading, "Thread", FakeThread)
+
+    app._toggle_scheduled_click()
+
+    assert app._hko_clock_requested is True
+    assert app._pending_scheduled_arm is not None
+    assert app.scheduled_click_arm_button.options["text"] == "Stop"
+    assert app._scheduled_status_key == "scheduled_click_syncing"
+    tick_job = app._hko_tick_job
+    assert tick_job is not None
+    displayed_time = app._time_value_var.get()
+
+    app._toggle_scheduled_click()
+
+    assert app._hko_clock_requested is False
+    assert app._pending_scheduled_arm is None
+    assert app._scheduled_clicker is None
+    assert app._hko_tick_job is None
+    assert tick_job in app.root.cancelled
+    assert app._time_value_var.get() == displayed_time
+    app._apply_result(
+        {
+            "type": "hko_sync",
+            "offset": 15.0,
+            "tx": 1796616000.0,
+            "error": None,
+        }
+    )
+    assert app._time_value_var.get() == displayed_time
+    assert app.scheduled_click_arm_button.options["text"] == (
+        "Schedule start"
+    )
+    assert app._scheduled_status_key == "scheduled_click_idle"
+
+
+def test_schedule_start_stop_keeps_part_i_clock_running(monkeypatch):
+    app = _make_app()
+    app._running.set()
+    app._hko_clock_requested = True
+    clicker = Mock()
+    app._scheduled_clicker = clicker
+    tick_job = app.root.after(100, app._tick_hko_clock)
+    app._hko_tick_job = tick_job
+
+    app._toggle_scheduled_click()
+
+    clicker.cancel.assert_called_once_with()
+    assert app._hko_clock_requested is False
+    assert app._running.is_set()
+    assert app._hko_tick_job == tick_job
+    assert tick_job not in app.root.cancelled
+    assert app.scheduled_click_arm_button.options["text"] == (
+        "Schedule start"
+    )
+
+
+def test_schedule_start_toggle_retranslates_to_stop_and_back(monkeypatch):
+    monkeypatch.setattr(app_module.i18n, "_current", "en")
+    app = _make_app()
+    app._scheduled_area = app_module.RectangleArea(1, 2, 9, 10)
+    app._scheduled_time_var = FakeVar("12:00:01.250")
+    app._hko_offset = 15.0
+    app._hko_clock_requested = False
+
+    app._toggle_scheduled_click()
+
+    assert app.scheduled_click_arm_button.options["text"] == "Stop"
+    app_module.i18n.set_language("zh_HK")
+    app._refresh_scheduled_arm_button()
+    assert app.scheduled_click_arm_button.options["text"] == "停止"
+
+    app._toggle_scheduled_click()
+    assert app.scheduled_click_arm_button.options["text"] == "排程開始"
+
+
+def test_schedule_start_clears_previous_part_i_utc_readout(monkeypatch):
+    app = _make_app()
+    app._hko_offset = None
+    app._scheduled_area = app_module.RectangleArea(10, 20, 30, 40)
+    app._scheduled_time_var = FakeVar("12:00:01.250")
+    app._path_average_1way_ms = 12.4
+    app._refresh_path_clock_panel()
+    assert app._path_clock_expression_var.get() != ""
+    assert app._path_clock_result_var.get() != ""
+    monkeypatch.setattr(app_module.threading, "Thread", FakeThread)
+
+    app._toggle_scheduled_click()
+    app._refresh_path_clock_panel()
+
+    assert app._path_clock_readout_enabled is False
+    assert app._path_clock_expression_var.get() == ""
+    assert app._path_clock_result_var.get() == ""
+    app._path_clock_readout_enabled = True
+    app._refresh_path_clock_panel()
+    assert app._path_clock_expression_var.get() != ""
+    assert app._path_clock_result_var.get() != ""
 
 
 def test_scheduled_click_test_button_clicks_center_and_reports_errors(
@@ -883,7 +992,6 @@ def test_scheduled_click_test_button_clicks_center_and_reports_errors(
     app._scheduled_clicker = None
     app._scheduled_status_var = FakeVar("")
     app._scheduled_status_key = "scheduled_click_idle"
-    app.scheduled_click_cancel_button = FakeWidget()
     app.scheduled_click_test_button = FakeWidget()
     clicked = []
     monkeypatch.setattr(
@@ -977,7 +1085,6 @@ def test_schedule_start_syncs_hko_without_starting_latency_monitor(
     app._scheduled_area = app_module.RectangleArea(10, 20, 30, 40)
     app._scheduled_time_var = FakeVar("12:00:01.250")
     app._scheduled_status_var = FakeVar("")
-    app.scheduled_click_cancel_button = FakeWidget()
     monkeypatch.setattr(
         app_module.monitor,
         "hko_now",
@@ -1033,7 +1140,7 @@ def test_schedule_start_syncs_hko_without_starting_latency_monitor(
     assert not app._running.is_set()
     assert app._hko_clock_requested is True
     assert app._scheduled_status_key == "scheduled_click_syncing"
-    assert app.scheduled_click_cancel_button.options["state"] == "normal"
+    assert app.scheduled_click_arm_button.options["text"] == "Stop"
     assert threads[0].started is True
 
     threads[0].run()
@@ -1055,7 +1162,6 @@ def test_cancelling_pending_hko_sync_prevents_scheduled_click(monkeypatch):
     app._hko_offset = None
     app._scheduled_area = app_module.RectangleArea(10, 20, 30, 40)
     app._scheduled_time_var = FakeVar("12:00:01.250")
-    app.scheduled_click_cancel_button = FakeWidget()
     threads = []
 
     class CapturedThread:
@@ -1585,6 +1691,7 @@ def test_path_clock_panel_uses_utc_and_localizes_average(monkeypatch):
         expected_now = fixed_time.astimezone(timezone.utc)
         for language in ("en", "zh_HK"):
             app_module.i18n.set_language(language)
+            app.retranslate_ui()
             app._refresh_hko_clock_display()
             app._refresh_path_clock_panel()
             average = app_module.i18n.t("path_probe_ms_value").format(
@@ -1602,17 +1709,39 @@ def test_path_clock_panel_uses_utc_and_localizes_average(monkeypatch):
                 )
             )
             assert app._path_clock_live_var.get() == (
-                f"{app_module.i18n.t('hko_time_prefix')}"
-                f"{app_module.monitor.format_clock_ms(fixed_time)}"
+                app_module.format_timestamp_ms(fixed_time)
+            )
+            assert app.path_clock_prefix_label.cget("text") == (
+                app_module.i18n.t("hko_time_prefix")
             )
             for label in (
+                app.path_clock_prefix_label,
                 app.path_clock_live_label,
                 app.path_clock_expression,
                 app.path_clock_result,
             ):
                 assert label.winfo_ismapped()
-                if label is app.path_clock_live_label:
-                    assert label.cget("style") == "ClockValue.TLabel"
+                if label in (
+                    app.path_clock_prefix_label,
+                    app.path_clock_live_label,
+                ):
+                    style_name = (
+                        "ClockLabel.TLabel"
+                        if label is app.path_clock_prefix_label
+                        else "ClockValue.TLabel"
+                    )
+                    assert label.cget("style") == style_name
+                    font = app_module.tkfont.Font(
+                        root=app.root,
+                        font=style.lookup(style_name, "font"),
+                    )
+                    assert font.actual("weight") == "bold"
+                    assert font.actual("size") == 10
+                    assert style.lookup(style_name, "foreground") == (
+                        "#202020"
+                        if label is app.path_clock_prefix_label
+                        else app_module.PULSE_ON_COLOR
+                    )
                     continue
                 assert label.cget("style") == "KpiValue.TLabel"
                 font = app_module.tkfont.Font(
@@ -1666,8 +1795,7 @@ def test_tick_hko_clock_refreshes_path_clock_and_reschedules(monkeypatch):
 
     now_utc = fixed_time.astimezone(timezone.utc)
     assert app._path_clock_live_var.get() == (
-        f"{app_module.i18n.t('hko_time_prefix')}"
-        f"{app_module.monitor.format_clock_ms(fixed_time)}"
+        app_module.format_timestamp_ms(fixed_time)
     )
     formatted_average = pathmetrics.format_ms(12.4, digits=1)
     assert formatted_average is not None
@@ -1689,7 +1817,7 @@ def test_tick_hko_clock_refreshes_path_clock_and_reschedules(monkeypatch):
     assert len(app.root.after_calls) == scheduled_count
 
 
-def test_metrics_heading_retranslates_and_fits_default_window():
+def test_metrics_move_into_part_i_above_buttons_and_fit_default_window():
     original_language = app_module.i18n.get_language()
     app_module.i18n.set_language("en")
     try:
@@ -1706,36 +1834,30 @@ def test_metrics_heading_retranslates_and_fits_default_window():
         assert set(app.metric_value_labels) == metric_keys
         assert len({id(label) for label in app.metric_labels.values()}) == 5
         assert len({id(label) for label in app.metric_value_labels.values()}) == 5
-        assert len(app.metrics_frame.winfo_children()) == 5
+        assert app.metrics_frame.master is app._body_frame
+        assert app.metrics_frame.winfo_children() == [
+            app.metrics_header_frame,
+            app.metrics_values_frame,
+        ]
         assert app.metrics_header_frame.pack_slaves() == [
-            app.metrics_heading_label,
             app._pips_canvas,
         ]
-        assert app.metrics_frame.cget("padding") == (6, 2)
-        assert app.metrics_frame.cget("borderwidth") == 2
-        assert str(app.metrics_frame.cget("relief")) == "groove"
-        assert any(
-            element == "Frame.border"
-            for element, _options in app_module.ttk.Style(
-                app.root
-            ).layout("TFrame")
-        )
-        assert app.metrics_heading_label.master is app.metrics_header_frame
         assert app._pips_canvas.master is app.metrics_header_frame
-        assert app.metrics_header_frame.master is app.metrics_frame.master
-        assert app.metrics_heading_label not in app.metrics_frame.winfo_children()
-        assert app._pips_canvas not in app.metrics_frame.winfo_children()
-        packed_children = app.metrics_header_frame.master.pack_slaves()
-        assert packed_children.index(app.metrics_frame) == (
-            packed_children.index(app.metrics_header_frame) + 1
-        )
-        assert len(app.metrics_frame.grid_slaves(row=0)) == 2
-        assert len(app.metrics_frame.grid_slaves(row=1)) == 2
-        assert len(app.metrics_frame.grid_slaves(row=2)) == 1
+        assert app.metrics_values_frame.master is app.metrics_frame
+        assert len(app.metrics_values_frame.winfo_children()) == 5
+        assert len(app.metrics_values_frame.grid_slaves(row=0)) == 2
+        assert len(app.metrics_values_frame.grid_slaves(row=1)) == 2
+        assert len(app.metrics_values_frame.grid_slaves(row=2)) == 1
         assert all(
             cell.grid_info()["pady"] == 0
-            for cell in app.metrics_frame.winfo_children()
+            for cell in app.metrics_values_frame.winfo_children()
         )
+        body_children = app._body_frame.pack_slaves()
+        controls_index = body_children.index(app.host_label.master)
+        metrics_index = body_children.index(app.metrics_frame)
+        buttons_index = body_children.index(app.reset_button.master)
+        assert controls_index < metrics_index < buttons_index
+        assert not hasattr(app, "metrics_heading_label")
         original_values = tuple(
             variable.get() for variable in app._metric_vars.values()
         )
@@ -1764,18 +1886,10 @@ def test_metrics_heading_retranslates_and_fits_default_window():
                 )
                 assert font.measure(label.cget("text")) <= label.winfo_width()
 
-        def assert_metrics_heading_fits():
-            font = app_module.tkfont.Font(
-                root=app.root,
-                font=style.lookup("SectionHeading.TLabel", "font"),
+        def assert_metrics_help_title_fits():
+            assert app_module.i18n.t("metrics_title") in (
+                app_module.i18n.t("help_title")
             )
-            assert font.actual("weight") == "bold"
-            assert font.actual("size") == 10
-            text = app.metrics_heading_label.cget("text")
-            assert font.measure(text) <= (
-                app.metrics_heading_label.winfo_width()
-            )
-            assert font.measure(app_module.i18n.t("help_title")) < 560
 
         def assert_path_panel_fits():
             app.root.update_idletasks()
@@ -1814,8 +1928,15 @@ def test_metrics_heading_retranslates_and_fits_default_window():
                 assert app.path_clock_card.grid_info()["column"] == 1
             assert app.path_clock_expression.master is app.path_clock_card
             assert app.path_clock_result.master is app.path_clock_card
-            assert app.path_clock_live_label.master is app.path_clock_card
+            assert app.path_clock_header.master is app.path_clock_card
+            assert app.path_clock_prefix_label.master is (
+                app.path_clock_header
+            )
+            assert app.path_clock_live_label.master is (
+                app.path_clock_header
+            )
             assert app.path_clock_live_label.winfo_ismapped()
+            assert app.path_clock_prefix_label.winfo_ismapped()
             assert app.path_clock_expression.winfo_ismapped()
             assert app.path_clock_result.winfo_ismapped()
             assert app.path_clock_live_label.cget("style") == (
@@ -1965,9 +2086,6 @@ def test_metrics_heading_retranslates_and_fits_default_window():
             )
             assert app.chart_canvas.winfo_height() >= 120
 
-        assert app.metrics_heading_label.cget("text") == (
-            "Metrics (Latency in millisecond ms)"
-        )
         assert len(app._pips_canvas.find_all()) == 6
         assert app._pips_canvas.winfo_width() == 150
         assert app.lang_button.cget("text") == "繁體中文 (Trad. Chi)"
@@ -2029,7 +2147,7 @@ def test_metrics_heading_retranslates_and_fits_default_window():
 
         assert_gateway_rtt_fits()
         assert_header_fits()
-        assert_metrics_heading_fits()
+        assert_metrics_help_title_fits()
         assert_path_panel_fits()
         english_path_history = app.path_probe_text.get("1.0", "end-1c")
         assert "11. Click ▶ DNS ▶ Router ▶ Web server - 1501.2 ms" in (
@@ -2043,13 +2161,13 @@ def test_metrics_heading_retranslates_and_fits_default_window():
         path_metrics_before_language_change = dict(app._path_metrics)
         app._toggle_language()
         app.root.update()
-        assert app.metrics_heading_label.cget("text") == "指標（延遲，毫秒 ms）"
+        assert not hasattr(app, "metrics_heading_label")
         assert app.lang_button.cget("text") == "English (英文)"
         assert app._gateway_line_var.get().startswith("閘道（路由器）: ")
         assert_gateway_rtt_fits()
         assert app._help_win.title() == app_module.i18n.t("help_title")
         assert_header_fits()
-        assert_metrics_heading_fits()
+        assert_metrics_help_title_fits()
         assert_path_panel_fits()
         chinese_path_history = app.path_probe_text.get(
             "1.0", "end-1c"

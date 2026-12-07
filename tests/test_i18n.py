@@ -71,6 +71,8 @@ def test_scheduled_click_translations_exist_in_both_languages():
         "Schedule start"
     )
     assert i18n.TRANSLATIONS["zh_HK"]["scheduled_click_arm"] == "排程開始"
+    assert i18n.TRANSLATIONS["en"]["stop_button"] == "Stop"
+    assert i18n.TRANSLATIONS["zh_HK"]["stop_button"] == "停止"
     assert (
         i18n.TRANSLATIONS["en"]["scheduled_click_select_area"]
         == "Select Area"

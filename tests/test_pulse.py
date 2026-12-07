@@ -98,6 +98,12 @@ def test_start_retranslate_stop_restart_and_close_lifecycle(monkeypatch):
     try:
         app.root.update()
         canvas = app._pips_canvas
+        assert canvas.master is app.metrics_header_frame
+        assert canvas.master.master is app.metrics_frame
+        body_children = app._body_frame.pack_slaves()
+        assert body_children.index(app.metrics_frame) < (
+            body_children.index(app.reset_button.master)
+        )
         assert int(canvas.cget("width")) == 150
         assert int(canvas.cget("height")) == 24
         assert canvas.winfo_height() == 24

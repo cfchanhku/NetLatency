@@ -1,6 +1,6 @@
 # Architecture
 
-Version: 1.33.0
+Version: 1.34.0
 
 ## Project Overview
 
@@ -80,7 +80,7 @@ tests/
 
 ### UI
 
-The app title is “Network Latency Monitor” in English and “網絡延遲監測器” in Traditional Chinese. The title and header label are refreshed through `retranslate_ui()`. The title, full-label 9-point language toggle, version/developer subtitle, Local Network panel, Request Path panel, Part II Scheduled Click panel, and live assessment verdict share a responsive main window. A bold Part I header sits at the left of the recording-mode row, with the three mode options aligned to the right. From top to bottom, the content stack places the Part I row, host/interval controls, Reset/Start, Atomic Clock (HK Observatory), a horizontal divider, Part II Scheduled Click, Request Path, the separate Metrics heading and six-pip indicator, the Metrics box, Local Network, verdict, and chart. The Part II panel accepts an `HH:MM:SS.mmm` preset in HKO time, opens a borderless area picker covering the virtual desktop, displays the selected screen coordinates, and provides Schedule start/Cancel controls, a Test Click button, and localized status. Part II is independent of the Part I latency worker: Schedule start starts an HKO sync when needed, waits for its result, and updates the right-side Request Path clock without starting network-latency measurements. The area button reads Select Area when closed and Cancel while the picker is open; Cancel or Escape discards the selection, while Enter or double-click confirms it. The picker lets the user draw a rectangle, move it, resize it with corner and edge handles, or cancel with Escape. The Request Path, Metrics and Local Network titles use bold 10-point styles. There is 10 px of top padding before the clock, Request Path, and Metrics heading, and a 10 px gap between the Metrics box and Local Network. The Metrics heading frame and bordered Metrics frame have no external gap; the Metrics frame uses `(6, 2)` padding without an empty-label strip, and the five cell frames have zero vertical grid padding. The Atomic Clock prefix and timestamp use bold 10-point ttk styles. Its timestamp is red for visual emphasis only, not as a synchronization or health indicator. Request Path has a left column with the localized per-probe one-way history heading, a fixed five-line scrollable Text area, and a dark KPI card for the average latency value, localized unit, and path sequence; its right column contains the live HKO clock and UTC-minus-average readout. The history Text uses a black background and green text. New probe lines append and scroll into view; language changes, Reset, Stop, and history trimming rebuild the Text from stored snapshots without changing their values. On a normal desktop, initial auto-fit shows all content without a body scrollbar when the usable screen height can accommodate it; the scrollbar appears only when content exceeds the available viewport. At 480×640, the clock and Request Path labels, list, KPI card, and stacked UTC readout, verdict, chart, and status bar fit without clipping in both languages; the measured heights are recorded in `TEST_REPORT.md`. The longest Request Path sample line measured 256 px and 290 px respectively, within the 430 px target. The Local Network panel follows Metrics and has only gateway identity and Gateway RTT rows; per-run DNS and path diagnostics are shown in Request Path and reports.
+The app title is “Network Latency Monitor” in English and “網絡延遲監測器” in Traditional Chinese. The title and header label are refreshed through `retranslate_ui()`. The title, full-label 9-point language toggle, version/developer subtitle, Local Network panel, Request Path panel, Part II Scheduled Click panel, and live assessment verdict share a responsive main window. A bold Part I header sits at the left of the recording-mode row, with the three mode options aligned to the right. From top to bottom, the content stack places the Part I row, Host/Interval controls, the five metric values and six-pip indicator, Reset/Start, Atomic Clock (HK Observatory), a horizontal divider, Part II Scheduled Click, Request Path, Local Network, verdict, and chart. The metrics are part of Part I; there is no separate Metrics heading or section. Part II accepts an `HH:MM:SS.mmm` preset in HKO time, opens a borderless area picker covering the virtual desktop, displays the selected screen coordinates, and provides a Schedule start/Stop toggle, a Test Click button, and localized status. Part II is independent of the Part I latency worker: Schedule start starts an HKO sync when needed, waits for its result, and updates the right-side Request Path clock without starting network-latency measurements. Stop cancels a pending sync and any armed click; it freezes the last displayed clock when Part I is idle, but does not stop Part I's clock tick when monitoring is running. The area button reads Select Area when closed and Cancel while the picker is open; Cancel or Escape discards the selection, while Enter or double-click confirms it. The picker lets the user draw a rectangle, move it, resize it with corner and edge handles, or cancel with Escape. Request Path and Local Network titles use bold 10-point styles. There is 10 px of top padding before the clock and Request Path. The five metric values occupy a compact two-column grid between the Host/Interval controls and Reset/Start; the six-pip indicator is right-aligned in the same Part I metrics container. The Atomic Clock prefix and timestamp use bold 10-point ttk styles. Its timestamp is red for visual emphasis only, not as a synchronization or health indicator. Request Path has a left column with the localized per-probe one-way history heading, a fixed five-line scrollable Text area, and a dark KPI card for the average latency value, localized unit, and path sequence; its right column contains a light, readable Atomic Clock line matching Part I's prefix/value styling and full `YYYY-MM-DD HH:MM:SS.mmm` timestamp, followed by the UTC-minus-average readout. Starting Part II clears the prior run's UTC-minus-average readout; it remains clear while Part I is idle and resumes when Part I starts. The history Text uses a black background and green text. New probe lines append and scroll into view; language changes, Reset, Stop, and history trimming rebuild the Text from stored snapshots without changing their values. On a normal desktop, initial auto-fit shows all content without a body scrollbar when the usable screen height can accommodate it; the scrollbar appears only when content exceeds the available viewport. At 480×640, the clock and Request Path labels, list, KPI card, and stacked UTC readout, verdict, chart, and status bar fit without clipping in both languages; the measured heights are recorded in `TEST_REPORT.md`. The longest Request Path sample line measured 256 px and 290 px respectively, within the 430 px target. The Local Network panel follows Request Path and has only gateway identity and Gateway RTT rows; per-run DNS and path diagnostics are shown in Request Path and reports.
 
 #### Part II - Scheduled Click
 
@@ -88,8 +88,16 @@ The Part II - Scheduled Click panel is localized in English and Hong Kong Tradit
 Chinese. Preset times use the current HKO date and UTC+8 timezone, require a
 strict `HH:MM:SS.mmm` format, and must be in the future. Schedule start requires a selected
 rectangle; if the HKO clock has not been synced, it starts a background sync
-and arms the click when the sync succeeds. The live HKO clock is displayed in
-the right Request Path card independently of Part I. The area button reads
+and arms the click when the sync succeeds. The Schedule start button toggles
+to Stop while the HKO clock is requested, synchronization is pending, or a
+click is armed. Stop cancels the click and pending sync. If Part I is idle,
+its HKO tick is cancelled and its displayed timestamp freezes; if Part I is
+running, its clock tick continues. Starting Part II clears the prior
+UTC-minus-average readout in the Request Path card and suppresses stale
+Part-I values until Part I starts again. The live HKO clock is displayed in
+the right Request Path card independently of Part I. Its prefix and full
+`YYYY-MM-DD HH:MM:SS.mmm` timestamp use the same bold 10-point styling,
+default dark prefix color, and red timestamp color as Part I. The area button reads
 “Select Area” while the picker is closed and “Cancel” while it is open.
 Clicking Cancel or pressing Escape clears the current selection so it can be
 reselected. The borderless picker covers
@@ -99,7 +107,8 @@ CoreGraphics/Tk virtual-root geometry, and displays a stippled yellow circle
 with a centered crosshair at the pointer. The overlay returns global
 screen-space coordinates; the clicker targets the rectangle center. The
 optional Test Click button sends an immediate click to that center when no
-scheduled click is armed.
+scheduled click is armed. The separate Schedule start/Stop toggle is the
+cancellation control; there is no second schedule-cancel button.
 `ScheduledClicker` waits coarsely until about 50 ms before the target, then
 polls `monitor.hko_now` until the target is reached. Cancel and main-window
 close signal its cancellation event. The click worker reports completion
@@ -120,8 +129,9 @@ The readout shows the current UTC time and that time minus the available
 one-way average. It converts the NTP-synchronized Hong Kong Observatory
 clock to UTC; when no Observatory offset is available, it uses system UTC.
 The estimate remains pending until the average is available, updates every
-100 ms while monitoring, and freezes when Stop is pressed. `monitor.py`'s
-`format_clock_ms()` formats the millisecond clock value, and
+100 ms while monitoring, and freezes when Stop is pressed. `format_timestamp_ms()`
+formats the Part II Atomic Clock line as `YYYY-MM-DD HH:MM:SS.mmm`;
+`monitor.py`'s `format_clock_ms()` formats the UTC readout values, and
 `subtract_milliseconds()` calculates the time-minus-average result without
 discarding the source datetime's timezone.
 
@@ -135,13 +145,41 @@ Main-body wheel input uses Windows `<MouseWheel>` deltas in 120-unit steps, macO
 
 An empty Host submission keeps the existing status-bar message and opens one modal `tk.Toplevel` with localized title, body, and a single localized OK button. The dialog is transient, non-resizable, centered over the main window, and uses `grab_set()`; repeated Start attempts raise and focus the existing dialog. Return, Escape, and the window close control dismiss it and return focus to Host. Main-window close destroys the dialog before the root.
 
-The Metrics heading and six-pip Canvas are in a content-level frame packed immediately above the bordered Metrics `ttk.Frame`. Their frame bounds have no external gap; the remaining 3–4 px below the heading label comes from the pip Canvas height, not an empty-title LabelFrame strip. The Metrics frame keeps its `(6, 2)` internal padding and border; its five statistic cells use zero vertical grid padding. The pips remain right-aligned. The Metrics frame contains only five statistic cells in a two-column grid: Latest, Min, Max, Loss rate, and Probes total/success. Probes occupies the single cell on the last row. The visible Average cell was removed, but the running mean and its chart curve, assessment, report Summary, and recorded-sample values are unchanged. The heading uses the existing `metrics_title` i18n key, whose name remains unchanged for stability. Its English text is “Metrics (Latency in millisecond ms)” and its Traditional Chinese text is “指標（延遲，毫秒 ms）”; the Help window title uses the same wording. `retranslate_ui()` updates labels and values without resetting the stored measurements. The Request Path average KPI uses separate localized caption, numeric value, unit, and flow labels; its numeric value remains pending until an average is available, and the unit is hidden while pending. The Request Path panel and other content remain reachable through the main-body scrollbar when they do not fit; the chart retains its 120 px requested minimum. The Help window remains 560 × 520 px and scrollable.
+The five Part I metric values use a compact two-column grid in a content-level
+frame between Host/Interval and Reset/Start: Latest, Min, Max, Loss rate, and
+Probes total/success. Probes occupies the single cell on the last row. The
+six-pip Canvas is in a pip-only row at the top of this frame and is
+right-aligned; the frame is not a separate titled or bordered Metrics section.
+The visible Average cell is absent, but the running mean and its chart curve,
+assessment, report Summary, and recorded-sample values are unchanged. The
+existing `metrics_title` i18n key and its bilingual wording remain for the
+Help window title; the key is no longer displayed as a main-window section
+heading. `retranslate_ui()` updates labels and values without resetting the
+stored measurements. The Request Path average KPI uses separate localized
+caption, numeric value, unit, and flow labels; its numeric value remains
+pending until an average is available, and the unit is hidden while pending.
+The Request Path panel and other content remain reachable through the
+main-body scrollbar when they do not fit; the chart retains its 120 px
+requested minimum. The Help window remains 560 × 520 px and scrollable.
+
+At 480×640, the full content exceeds the viewport and the visible body
+scrollbar provides access to all sections in both languages; the individual
+clock and Request Path widgets retain their measured sizes without clipping.
+The detailed viewport and content measurements are recorded in
+`TEST_REPORT.md`.
 
 ### Animations
 
-Only the Gateway (Router) RTT line uses the ttk `PulseOn.TLabel` and `PulseOff.TLabel` styles, which differ only by foreground color. Its widget font remains bold at 9 pt. While running, its style alternates between red (`#c62828`) and dark grey (`#444444`) with the existing 500 ms `root.after` callback. This is a 2 Hz state-change rate, deliberately below the 3 Hz photosensitivity threshold. The running site Average remains available to the chart, assessment, report Summary, and recorded samples; it is not shown in the Metrics box and does not participate in this flash.
+Only the Gateway (Router) RTT line uses the ttk `PulseOn.TLabel` and `PulseOff.TLabel` styles, which differ only by foreground color. Its widget font remains bold at 9 pt. While running, its style alternates between red (`#c62828`) and dark grey (`#444444`) with the existing 500 ms `root.after` callback. This is a 2 Hz state-change rate, deliberately below the 3 Hz photosensitivity threshold. The running site Average remains available to the chart, assessment, report Summary, and recorded samples; it is not among the five displayed Part I metric values and does not participate in this flash.
 
-The six bold hyphens beside the Metrics heading are text items on a 150 × 24 Tk-unit Canvas, set in a bold 14 pt font derived from `self._ui_font_family()`. Their horizontal spacing is based on the measured hyphen width plus an 8 px gap, with the six-item group centered in the Canvas. The header frame has zero external bottom spacing; the Metrics frame, not the header, has 4 px of bottom spacing. The Local Network frame adds 6 px of top spacing, producing a 10 px visible gap below Metrics. The default grey is `#999999`; active pips use brighter green `#00a000`. On every 1000 ms pip tick, all six Canvas items are set to green or grey from `pulse.pip_states(self._pip_step)`.
+The six bold hyphens in the Part I metrics frame are text items on a
+150 × 24 Tk-unit Canvas, set in a bold 14 pt font derived from
+`self._ui_font_family()`. Their horizontal spacing is based on the measured
+hyphen width plus an 8 px gap, with the six-item group centered in the Canvas.
+The pip-only row sits above the compact metric values. The default grey is
+`#999999`; active pips use brighter green `#00a000`. On every 1000 ms pip
+tick, all six Canvas items are set to green or grey from
+`pulse.pip_states(self._pip_step)`.
 
 By default, `pip_states()` cumulatively fills the pips and holds the all-green state for one extra step. For six pips, the seven-step cycle is:
 
@@ -239,7 +277,7 @@ Router identification is best-effort: send an SSDP M-SEARCH for an Internet Gate
 
 ### Local Network Panel
 
-The compact, localized Local Network panel appears below Metrics, after the clock and Request Path panel. It contains exactly two rows: cached default gateway and best-effort router identity, followed by the latest gateway RTT summary. Unknown values remain localized and the last values remain visible after Stop. Per-run DNS and path diagnostics are shown only in the Request Path panel and report.
+The compact, localized Local Network panel appears below Request Path, after the clock and Request Path panel. It contains exactly two rows: cached default gateway and best-effort router identity, followed by the latest gateway RTT summary. Unknown values remain localized and the last values remain visible after Stop. Per-run DNS and path diagnostics are shown only in the Request Path panel and report.
 
 Gateway discovery and router identification run once in a short-lived worker after the window is created, never on the Tk main thread. The app caches results in `_gateway_ip` and `_router_info`; if discovery returned no gateway, pressing Start after a previous stop retries discovery. The existing measurement worker performs a gateway ping every 10 seconds while monitoring, only when `_gateway_ip` is known, and sends the summary through the existing queue as `gateway_rtt`. Discovery sends `gateway_info` and `router_info` queue messages. The main thread handles these messages, updates `_gateway_rtt`, and refreshes the panel. No discovery runs periodically. The ping is bounded by the subprocess timeout (10 seconds), and the worker checks the Stop Event before and after the probe.
 

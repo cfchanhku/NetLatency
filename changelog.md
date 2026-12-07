@@ -2,7 +2,21 @@
 
 All notable changes to this project are documented here. This project follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
-Version: 1.33.0
+Version: 1.34.0
+
+## [1.34.0] - 2026-12-07
+
+### Changed
+
+- Made Part II Schedule start a localized Start/Stop toggle. Stop cancels a
+  pending HKO sync or armed click and leaves Part I's running clock alone.
+- Cleared the prior Part I UTC-minus-average readout when Part II starts and
+  matched its live Atomic Clock prefix, color, size, weight, and full timestamp
+  format to Part I.
+- Moved the five metric values and six-pip indicator into Part I above
+  Reset/Start and removed the separate Metrics section.
+- Updated the responsive layout and documentation for the revised Part I,
+  Part II, and Request Path behavior.
 
 ## [1.33.0] - 2026-12-07
 
