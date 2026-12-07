@@ -36,29 +36,33 @@ inside the RTT. Stop retains the last value; Reset clears it.
 
 Read the WAN difference as an estimate, not an exact measurement: router and site probes can use different protocols or router ports, and a non-positive difference is shown as probe noise. DNS times near zero are normal when the operating system answers from cache. These values describe network-path timing; they do not predict booking or queue outcomes.
 
-## Scheduled Atomic-Clock Mouse Click
+## Part II - Scheduled Click
 
-The Scheduled Click panel can move the pointer and click once at a future time
-using the Hong Kong Observatory clock. Start monitoring and wait for an HKO
-time synchronization before arming a click.
+The Part I - Network Latency Test row contains the recording mode options on
+the right. The Part II - Scheduled Click panel can move the pointer and click
+once at a future time using the Hong Kong Observatory clock. Schedule start
+automatically synchronizes HKO time when needed; Part I does not need to be
+started.
 
 1. Enter a future time as `HH:MM:SS.mmm` (for example, `07:00:00.250`). The
    time is interpreted on the current HKO date in UTC+8; past times and
    invalid values are rejected.
-2. Select **Select area & press Enter**, then click and drag across the target
-   area. Drag the rectangle's center to reposition it or use its corner and
-   edge handles to resize it. The borderless picker covers the virtual
-   desktop for multi-monitor selection (Windows virtual-screen metrics and
-   macOS CoreGraphics bounds) and shows a semi-transparent yellow circle
-   with a cursor crosshair. Returned coordinates are global screen
-   coordinates.
-3. Press **Enter** or double-click to confirm the rectangle. Press **Escape**
-   to cancel area selection. The chosen screen coordinates appear in the
-   panel and the button changes to **Selected**. Click **Selected** again to
-   clear the area.
-4. Press **Arm** to schedule one left click at the center of the selected
-   rectangle. Use **Test Click** to send an immediate click to the same center
-   and verify mouse control. Press **Cancel** to cancel a pending click.
+2. Click **Select Area** to open the picker; the button changes to **Cancel**
+   while it is open. Click and drag across the target area. Drag the
+   rectangle's center to reposition it or use its corner and edge handles to
+   resize it. The borderless picker covers the virtual desktop for
+   multi-monitor selection (Windows virtual-screen metrics and macOS
+   CoreGraphics bounds) and shows a semi-transparent yellow circle with a
+   cursor crosshair. Returned coordinates are global screen coordinates.
+3. Press **Enter** or double-click to confirm. The selected coordinates
+   appear in the panel and the button returns to **Select Area**. Click
+   **Cancel** or press **Escape** to clear the current selection so you can
+   reselect an area.
+4. Press **Schedule start** to synchronize HKO time if necessary and schedule
+   one left click at the center of the selected rectangle. The live HKO clock
+   appears in the right panel of Request Path. Use **Test Click** for an
+   immediate click at the same center. The separate Scheduled Click
+   **Cancel** button cancels a pending schedule.
 
 The clicker does not submit bookings or interact with booking workflows.
 

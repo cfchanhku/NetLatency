@@ -2,7 +2,30 @@
 
 All notable changes to this project are documented here. This project follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
-Version: 1.31.1
+Version: 1.33.0
+
+## [1.33.0] - 2026-12-07
+
+### Changed
+
+- Decoupled Scheduled Click from the network-latency monitor. Schedule start
+  now starts an HKO time sync when needed and displays the live HKO clock in
+  the Request Path panel.
+- Changed the area picker control to a Select Area/Cancel toggle. Cancel and
+  Escape clear the active or previously selected area so it can be reselected.
+- Scheduled Click now waits for an asynchronous HKO sync before arming and
+  reports synchronization failures without requiring Part I to run.
+- Forwarded HKO clock errors from `ScheduledClicker` through its error callback.
+
+## [1.32.0] - 2026-12-07
+
+### Changed
+
+- Added a bilingual “Part I - Network Latency Test” header and right-aligned
+  recording mode options.
+- Added a horizontal divider and renamed the Scheduled Click panel to
+  “Part II - Scheduled Click”.
+- Renamed the “Arm” action to “Schedule start” in both languages.
 
 ## [1.31.1] - 2026-12-07
 

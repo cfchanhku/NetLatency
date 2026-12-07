@@ -298,12 +298,16 @@ class LatencyApp:
         self._path_probe_title_var = tk.StringVar(value="")
         self._path_probe_average_var = tk.StringVar(value="")
         self._path_probe_average_unit_var = tk.StringVar(value="")
+        self._path_clock_live_var = tk.StringVar(
+            value=i18n.t("hko_sync_pending")
+        )
         self._path_clock_expression_var = tk.StringVar(value="")
         self._path_clock_result_var = tk.StringVar(value="")
         self._verdict_var = tk.StringVar(value=i18n.t("verdict_pending"))
         self._hko_offset: float | None = None
+        self._hko_sync_thread: threading.Thread | None = None
+        self._hko_clock_requested = False
         self._scheduled_time_var = tk.StringVar(value="")
-        self._scheduled_area_selected_var = tk.BooleanVar(value=False)
         self._scheduled_area_var = tk.StringVar(
             value=i18n.t("scheduled_click_no_area")
         )
@@ -315,6 +319,9 @@ class LatencyApp:
         self._scheduled_area: RectangleArea | None = None
         self._scheduled_clicker: ScheduledClicker | None = None
         self._scheduled_click_generation = 0
+        self._pending_scheduled_arm: (
+            tuple[int, str, RectangleArea] | None
+        ) = None
         self._area_picker: AreaPicker | None = None
         self._ntp_consecutive_failures = 0
         self._last_ntp_success_monotonic: float | None = None
@@ -404,16 +411,24 @@ class LatencyApp:
         )
         self.subtitle_label.pack(anchor="w")
 
-        mode_row = ttk.Frame(content)
-        mode_row.pack(fill="x", pady=(0, 2))
+        self.mode_row = ttk.Frame(content)
+        self.mode_row.pack(fill="x", pady=(0, 2))
+        self.part_i_label = ttk.Label(
+            self.mode_row,
+            text="",
+            style="SectionHeading.TLabel",
+        )
+        self.part_i_label.pack(side="left")
+        self.mode_buttons_frame = ttk.Frame(self.mode_row)
+        self.mode_buttons_frame.pack(side="right")
         for mode in self._mode_label_keys:
             button = ttk.Radiobutton(
-                mode_row,
+                self.mode_buttons_frame,
                 text="",
                 variable=self.mode_var,
                 value=mode,
             )
-            button.pack(side="left", padx=(0, 10))
+            button.pack(side="left", padx=(10, 0))
             self._mode_buttons[mode] = button
 
         controls = ttk.Frame(content)
@@ -489,13 +504,19 @@ class LatencyApp:
         )
         self.time_value_label.pack(side="left", padx=(4, 0))
 
+        self.scheduled_click_separator = ttk.Separator(
+            content, orient="horizontal"
+        )
+        self.scheduled_click_separator.pack(
+            fill="x", pady=(6, 4)
+        )
         self.scheduled_click_frame = ttk.LabelFrame(
             content,
             text="",
             style="SectionTitle.TLabelframe",
             padding=6,
         )
-        self.scheduled_click_frame.pack(fill="x", pady=(6, 0))
+        self.scheduled_click_frame.pack(fill="x")
         self.scheduled_click_frame.columnconfigure(1, weight=1)
         self.scheduled_click_time_label = ttk.Label(
             self.scheduled_click_frame, text=""
@@ -519,10 +540,9 @@ class LatencyApp:
         self.scheduled_click_time_hint.grid(
             row=1, column=1, sticky="w"
         )
-        self.scheduled_click_area_button = ttk.Checkbutton(
+        self.scheduled_click_area_button = ttk.Button(
             self.scheduled_click_frame,
             text="",
-            variable=self._scheduled_area_selected_var,
             command=self._select_scheduled_area,
         )
         self.scheduled_click_area_button.grid(
@@ -718,6 +738,13 @@ class LatencyApp:
             padx=(8, 0),
         )
         self.path_clock_card.columnconfigure(0, weight=1)
+        self.path_clock_live_label = ttk.Label(
+            self.path_clock_card,
+            textvariable=self._path_clock_live_var,
+            anchor="w",
+            style="ClockValue.TLabel",
+        )
+        self.path_clock_live_label.grid(row=0, column=0, sticky="ew")
         self.path_clock_expression = ttk.Label(
             self.path_clock_card,
             textvariable=self._path_clock_expression_var,
@@ -725,7 +752,7 @@ class LatencyApp:
             style="KpiValue.TLabel",
             wraplength=440,
         )
-        self.path_clock_expression.grid(row=0, column=0, sticky="ew")
+        self.path_clock_expression.grid(row=1, column=0, sticky="ew")
         self.path_clock_result = ttk.Label(
             self.path_clock_card,
             textvariable=self._path_clock_result_var,
@@ -733,7 +760,7 @@ class LatencyApp:
             style="KpiValue.TLabel",
             wraplength=440,
         )
-        self.path_clock_result.grid(row=1, column=0, sticky="ew")
+        self.path_clock_result.grid(row=2, column=0, sticky="ew")
 
         self.metrics_header_frame = ttk.Frame(content)
         self.metrics_header_frame.pack(fill="x", pady=(10, 0))
@@ -1298,6 +1325,8 @@ class LatencyApp:
         )
         self.host_label.configure(text=i18n.t("host_label"))
         self.interval_label.configure(text=i18n.t("interval_label"))
+        if hasattr(self, "part_i_label"):
+            self.part_i_label.configure(text=i18n.t("part_i_title"))
         for mode, button in self._mode_buttons.items():
             button.configure(text=i18n.t(self._mode_label_keys[mode]))
         self.lan_frame.configure(text=i18n.t("lan_panel_title"))
@@ -1343,6 +1372,7 @@ class LatencyApp:
         for key, label in self.metric_labels.items():
             label.configure(text=i18n.t(self._metric_label_keys[key]))
         self.time_prefix_label.configure(text=i18n.t("hko_time_prefix"))
+        self._refresh_hko_clock_display(update_timestamp=False)
         if self._status_key == "ntp_status":
             self._render_ntp_status()
         else:
@@ -1371,46 +1401,45 @@ class LatencyApp:
         self.retranslate_ui()
 
     def _select_scheduled_area(self) -> None:
-        if self._scheduled_area is not None:
-            self._cancel_scheduled_click()
-            self._scheduled_area = None
-            self._scheduled_area_selected_var.set(False)
-            self._refresh_scheduled_area_label()
-            self._refresh_scheduled_area_button()
-            return
-
-        self._scheduled_area_selected_var.set(False)
         picker = self._area_picker
         if picker is not None:
             try:
                 if picker.winfo_exists():
-                    picker.lift()
-                    picker.focus_force()
+                    picker.cancel()
                     return
             except tk.TclError:
                 pass
-        if self._scheduled_clicker is not None:
-            self._cancel_scheduled_click()
+            self._area_picker = None
+
+        self._cancel_scheduled_click(update_status=False)
+        self._scheduled_area = None
+        self._refresh_scheduled_area_label()
+        self._set_scheduled_click_status("scheduled_click_idle")
         self._area_picker = AreaPicker(
             self.root,
             self._on_scheduled_area_selected,
             self._on_scheduled_area_cancelled,
         )
+        self._refresh_scheduled_area_button()
 
     def _on_scheduled_area_selected(
         self, coordinates: tuple[int, int, int, int]
     ) -> None:
         self._area_picker = None
+        if self._closing:
+            return
         self._scheduled_area = RectangleArea(*coordinates)
-        self._scheduled_area_selected_var.set(True)
         self._refresh_scheduled_area_label()
         self._refresh_scheduled_area_button()
         self._set_scheduled_click_status("scheduled_click_idle")
 
     def _on_scheduled_area_cancelled(self) -> None:
         self._area_picker = None
-        self._scheduled_area_selected_var.set(False)
+        self._scheduled_area = None
+        self._refresh_scheduled_area_label()
         self._refresh_scheduled_area_button()
+        if not self._closing:
+            self._set_scheduled_click_status("scheduled_click_idle")
 
     def _refresh_scheduled_area_label(self) -> None:
         area = self._scheduled_area
@@ -1422,8 +1451,8 @@ class LatencyApp:
 
     def _refresh_scheduled_area_button(self) -> None:
         key = (
-            "scheduled_click_area_selected"
-            if self._scheduled_area is not None
+            "scheduled_click_cancel"
+            if self._area_picker is not None
             else "scheduled_click_select_area"
         )
         self.scheduled_click_area_button.configure(text=i18n.t(key))
@@ -1435,7 +1464,9 @@ class LatencyApp:
             return
         enabled = (
             self._scheduled_area is not None
-            and self._scheduled_status_key != "scheduled_click_armed"
+            and self._scheduled_status_key
+            not in ("scheduled_click_armed", "scheduled_click_syncing")
+            and self._area_picker is None
         )
         button.configure(state="normal" if enabled else "disabled")
 
@@ -1462,7 +1493,12 @@ class LatencyApp:
         self._scheduled_status_error = error
         self._render_scheduled_click_status()
         self.scheduled_click_cancel_button.configure(
-            state="normal" if key == "scheduled_click_armed" else "disabled"
+            state=(
+                "normal"
+                if key
+                in ("scheduled_click_armed", "scheduled_click_syncing")
+                else "disabled"
+            )
         )
         self._refresh_scheduled_test_button()
 
@@ -1473,10 +1509,61 @@ class LatencyApp:
             text = text.format(error=error)
         self._scheduled_status_var.set(text)
 
+    def _start_hko_sync(self) -> None:
+        thread = self._hko_sync_thread
+        if thread is not None and thread.is_alive():
+            return
+
+        def sync_clock() -> None:
+            try:
+                result, error = monitor.sync_hko_offset_with_error()
+            except Exception as exception:
+                result, error = None, str(exception) or type(exception).__name__
+            offset, tx = (None, None) if result is None else result
+            self._results.put(
+                {
+                    "type": "hko_sync",
+                    "offset": offset,
+                    "tx": tx,
+                    "error": error,
+                }
+            )
+
+        self._hko_sync_thread = threading.Thread(
+            target=sync_clock,
+            name="hko-clock-sync",
+            daemon=True,
+        )
+        self._hko_sync_thread.start()
+
     def _arm_scheduled_click(self) -> None:
         self._cancel_scheduled_click(update_status=False)
-        if self._scheduled_area is None:
+        area = self._scheduled_area
+        if area is None:
             self._set_scheduled_click_status("scheduled_click_no_area")
+            return
+
+        self._hko_clock_requested = True
+        if self._hko_tick_job is None:
+            self._tick_hko_clock()
+
+        generation = self._scheduled_click_generation
+        preset = self._scheduled_time_var.get()
+        if self._hko_offset is None:
+            self._pending_scheduled_arm = (generation, preset, area)
+            self._set_scheduled_click_status("scheduled_click_syncing")
+            self._start_hko_sync()
+            return
+
+        self._complete_scheduled_click_arm(generation, preset, area)
+
+    def _complete_scheduled_click_arm(
+        self,
+        generation: int,
+        preset: str,
+        area: RectangleArea,
+    ) -> None:
+        if generation != self._scheduled_click_generation or self._closing:
             return
         offset = self._hko_offset
         if offset is None:
@@ -1486,7 +1573,7 @@ class LatencyApp:
             return
         try:
             target_dt = parse_preset_time(
-                self._scheduled_time_var.get(),
+                preset,
                 monitor.hko_now(offset),
             )
         except ValueError:
@@ -1495,7 +1582,6 @@ class LatencyApp:
             )
             return
 
-        generation = self._scheduled_click_generation
         clicker = ScheduledClicker(
             offset,
             on_triggered=lambda: self._results.put(
@@ -1513,12 +1599,20 @@ class LatencyApp:
             ),
         )
         self._scheduled_clicker = clicker
-        clicker.arm(target_dt, self._scheduled_area)
+        try:
+            clicker.arm(target_dt, area)
+        except Exception as error:
+            self._scheduled_clicker = None
+            self._set_scheduled_click_status(
+                "scheduled_click_error", str(error)
+            )
+            return
         self._set_scheduled_click_status("scheduled_click_armed")
 
     def _cancel_scheduled_click(self, update_status: bool = True) -> None:
         clicker = getattr(self, "_scheduled_clicker", None)
         self._scheduled_clicker = None
+        self._pending_scheduled_arm = None
         self._scheduled_click_generation = (
             getattr(self, "_scheduled_click_generation", 0) + 1
         )
@@ -1764,6 +1858,23 @@ class LatencyApp:
             )
         )
 
+    def _refresh_hko_clock_display(
+        self, *, update_timestamp: bool = True
+    ) -> None:
+        if self._hko_offset is None:
+            pending = i18n.t("hko_sync_pending")
+            if update_timestamp:
+                self._time_value_var.set(pending)
+            self._path_clock_live_var.set(pending)
+            return
+
+        now = hko_now(self._hko_offset)
+        if update_timestamp:
+            self._time_value_var.set(format_timestamp_ms(now))
+        self._path_clock_live_var.set(
+            f"{i18n.t('hko_time_prefix')}{monitor.format_clock_ms(now)}"
+        )
+
     def _format_probe_path_entry(self, probe: dict[str, object]) -> str:
         if probe.get("failed"):
             value = i18n.t("path_probe_failed_marker")
@@ -1890,16 +2001,10 @@ class LatencyApp:
 
     def _tick_hko_clock(self) -> None:
         self._hko_tick_job = None
-        if not self._running.is_set():
+        if not self._running.is_set() and not self._hko_clock_requested:
             return
         try:
-            if self._hko_offset is None:
-                self._time_value_var.set(i18n.t("hko_sync_pending"))
-            else:
-                self._time_value_var.set(
-                    format_timestamp_ms(hko_now(self._hko_offset))
-                )
-
+            self._refresh_hko_clock_display()
             self._refresh_path_clock_panel()
             if self._status_key == "ntp_status":
                 self._render_ntp_status()
@@ -1907,7 +2012,7 @@ class LatencyApp:
             error = str(exc) or type(exc).__name__
             self._set_status("status_worker_error", error=error)
         finally:
-            if self._running.is_set():
+            if self._running.is_set() or self._hko_clock_requested:
                 self._hko_tick_job = self.root.after(
                     100, self._tick_hko_clock
                 )
@@ -2776,7 +2881,7 @@ class LatencyApp:
         self._running.clear()
         self._stop_event.set()
         self._cancel_animations()
-        if self._hko_tick_job is not None:
+        if self._hko_tick_job is not None and not self._hko_clock_requested:
             self.root.after_cancel(self._hko_tick_job)
             self._hko_tick_job = None
         self._stopping = True
@@ -3571,9 +3676,11 @@ class LatencyApp:
         elif result_type == "hko_sync":
             offset = result.get("offset")
             tx = result.get("tx")
+            synced = False
             if isinstance(offset, (int, float)) and isinstance(
                 tx, (int, float)
             ):
+                synced = True
                 if self._recording_active:
                     self._run_ntp_successes += 1
                 self._hko_offset = float(offset)
@@ -3598,6 +3705,23 @@ class LatencyApp:
                 )
                 if previous_failures == 0:
                     print(f"[ntp] {self._ntp_last_error}", file=sys.stderr)
+            self._refresh_hko_clock_display()
+            self._refresh_path_clock_panel()
+            pending_arm = self._pending_scheduled_arm
+            if pending_arm is not None:
+                self._pending_scheduled_arm = None
+                generation, preset, area = pending_arm
+                if (
+                    synced
+                    and generation == self._scheduled_click_generation
+                ):
+                    self._complete_scheduled_click_arm(
+                        generation, preset, area
+                    )
+                elif generation == self._scheduled_click_generation:
+                    self._set_scheduled_click_status(
+                        "scheduled_click_hko_not_synced"
+                    )
             if self._running.is_set():
                 self._render_ntp_status()
         elif result_type == "gateway_info":
@@ -3718,7 +3842,14 @@ class LatencyApp:
 
     def _on_close(self) -> None:
         self._closing = True
+        picker = self._area_picker
+        if picker is not None:
+            try:
+                picker.cancel()
+            except tk.TclError:
+                self._area_picker = None
         self._cancel_scheduled_click(update_status=False)
+        self._hko_clock_requested = False
         self._close_empty_host_dialog(focus_host=False)
         self._set_host_active(False)
         self._cancel_shortcut_job()

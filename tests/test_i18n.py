@@ -46,7 +46,7 @@ def test_scheduled_click_translations_exist_in_both_languages():
         "scheduled_click_arm",
         "scheduled_click_cancel",
         "scheduled_click_test",
-        "scheduled_click_area_selected",
+        "scheduled_click_syncing",
         "scheduled_click_idle",
         "scheduled_click_armed",
         "scheduled_click_triggered",
@@ -61,17 +61,38 @@ def test_scheduled_click_translations_exist_in_both_languages():
         assert required_keys <= translations.keys()
         assert all(translations[key] for key in required_keys)
 
+    assert i18n.TRANSLATIONS["en"]["scheduled_click_title"] == (
+        "Part II - Scheduled Click"
+    )
+    assert i18n.TRANSLATIONS["zh_HK"]["scheduled_click_title"] == (
+        "第二部分 - 定時點擊"
+    )
+    assert i18n.TRANSLATIONS["en"]["scheduled_click_arm"] == (
+        "Schedule start"
+    )
+    assert i18n.TRANSLATIONS["zh_HK"]["scheduled_click_arm"] == "排程開始"
     assert (
         i18n.TRANSLATIONS["en"]["scheduled_click_select_area"]
-        == "Select area & press Enter"
+        == "Select Area"
     )
     assert (
         i18n.TRANSLATIONS["zh_HK"]["scheduled_click_select_area"]
-        == "選擇範圍並按 Enter"
+        == "選擇範圍"
     )
+    assert i18n.TRANSLATIONS["en"]["scheduled_click_cancel"] == "Cancel"
+    assert i18n.TRANSLATIONS["zh_HK"]["scheduled_click_cancel"] == "取消"
     assert i18n.t("scheduled_click_error").format(error="access denied")
     i18n.set_language("zh_HK")
     assert i18n.t("scheduled_click_error").format(error="拒絕存取")
+
+
+def test_part_i_header_translations_exist():
+    assert i18n.TRANSLATIONS["en"]["part_i_title"] == (
+        "Part I - Network Latency Test"
+    )
+    assert i18n.TRANSLATIONS["zh_HK"]["part_i_title"] == (
+        "第一部分 - 網絡延遲測試"
+    )
 
 
 def test_translations_have_no_empty_strings():

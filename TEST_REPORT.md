@@ -1,29 +1,63 @@
-# QA Test Report — 1.31.1
+# QA Test Report — 1.33.0
 
-**Version:** 1.31.1
+**Version:** 1.33.0
 **Date:** 2026-12-07
 
 ## Automated Results
 
-Full test command: `.venv\Scripts\python.exe -m pytest -q` — **344 passed,
-1 skipped, 1 failed** in 9.70 s.
+Full test command: `.venv\Scripts\python.exe -m pytest -q` — **351 passed,
+2 skipped** in 8.24 s.
+
+Focused command:
+`.venv\Scripts\python.exe -m pytest -q tests\test_autoclick.py tests\test_area_picker.py tests\test_i18n.py tests\test_app_state.py`
+— **111 passed, 1 skipped** in 5.29 s.
+
+The layout-only command passed its initial-fit case by skipping it because
+the required height exceeded the available display height; it also exposed
+the viewport-sensitive 480 × 480 KPI-width assertion (55 px text in a 49 px
+allocation). The complete suite passed. Network-related tests use mocks; no
+live network measurements were performed.
+
+The version command printed `1.33.0`. No 1.33.0 packaging build was performed.
+
+## Manual Verification
+
+- **Windows:** Automated tests ran in the Windows environment. Selecting
+  areas on physical monitors and performing a real mouse click were not
+  manually verified for this update.
+- **macOS:** Not available for manual verification; native overlay geometry
+  and real pointer behavior, including the live HKO clock UI, remain
+  unverified.
+- No real booking interaction was performed.
+
+## Historical 1.32.0 QA Report
+
+The following verification details are retained from 1.32.0.
+
+**Version:** 1.32.0
+**Date:** 2026-12-07
+
+## Historical Automated Results
+
+Full test command: `.venv\Scripts\python.exe -m pytest -q` — **345 passed,
+2 skipped, 1 failed** in 10.18 s.
 
 The remaining failure is the existing viewport-sensitive
 `tests/test_layout.py::test_main_window_layout_scales_and_scrolls` assertion:
 at 480 × 480, the KPI text measures 55 px but its allocated width is 49 px.
 It does not exercise the area picker.
 
-Focused command:
-`.venv\Scripts\python.exe -m pytest -q tests\test_area_picker.py tests\test_autoclick.py tests\test_app_state.py tests\test_i18n.py`
-— **104 passed, 1 skipped** in 5.26 s.
+Focused localization and app-state command:
+`.venv\Scripts\python.exe -m pytest -q tests\test_i18n.py tests\test_app_state.py`
+— **85 passed, 1 skipped** in 7.37 s.
 
 The full suite's network-related tests use mocks; no live network
 measurements were performed.
 
-Version command: `.venv\Scripts\python.exe -m version` printed `1.31.1`.
-No 1.31.1 packaging build was performed.
+Version command: `.venv\Scripts\python.exe -m version` printed `1.32.0`.
+No 1.32.0 packaging build was performed.
 
-## Scheduled Click Verification
+## Historical Scheduled Click Verification
 
 - Automated tests cover Windows per-monitor-v2 awareness and physical window
   bounds, Windows virtual-screen metrics, mocked macOS virtual-bounds

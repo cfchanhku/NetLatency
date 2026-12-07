@@ -186,6 +186,21 @@ def test_confirm_offsets_area_with_canvas_screen_coordinates():
     assert result == [(-1900, -60, -1880, -30)]
 
 
+def test_cancel_api_uses_escape_callback_and_finishes_picker():
+    picker = object.__new__(area_picker.AreaPicker)
+    picker._finished = False
+    cancelled = []
+    picker._on_cancel = lambda: cancelled.append(True)
+    picker._finish = lambda: setattr(picker, "_finished", True)
+
+    picker.cancel()
+
+    assert picker._finished is True
+    assert cancelled == [True]
+    assert picker._cancel() == "break"
+    assert cancelled == [True]
+
+
 def test_picker_initializes_indicators_and_input_bindings(monkeypatch):
     class FakeCanvas:
         def __init__(self, *_args, **_kwargs):

@@ -128,13 +128,21 @@ class ScheduledClicker:
         area: RectangleArea,
         cancel_event: threading.Event,
     ) -> None:
-        now = monitor.hko_now(self._offset)
+        try:
+            now = monitor.hko_now(self._offset)
+        except Exception as error:
+            self._report_error(error)
+            return
         coarse_delay = (target_dt - now).total_seconds() - self._coarse_window
         if coarse_delay > 0 and cancel_event.wait(coarse_delay):
             return
 
         while not cancel_event.is_set():
-            now = monitor.hko_now(self._offset)
+            try:
+                now = monitor.hko_now(self._offset)
+            except Exception as error:
+                self._report_error(error)
+                return
             if now >= target_dt:
                 triggered = False
                 click_error: Exception | None = None
@@ -150,12 +158,15 @@ class ScheduledClicker:
                         cancel_event.set()
                         triggered = click_error is None
                 if click_error is not None:
-                    if self._on_error is not None:
-                        self._on_error(click_error)
-                    else:
-                        raise click_error
+                    self._report_error(click_error)
                     return
                 if triggered and self._on_triggered is not None:
                     self._on_triggered()
                 return
             cancel_event.wait(self._poll_interval)
+
+    def _report_error(self, error: Exception) -> None:
+        if self._on_error is not None:
+            self._on_error(error)
+        else:
+            raise error

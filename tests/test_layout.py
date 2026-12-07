@@ -43,15 +43,23 @@ def test_initial_window_fits_content_in_both_languages(monkeypatch):
                 assert window.path_clock_card.master is window.path_body
                 assert window.path_left.grid_info()["row"] == 0
                 assert window.path_left.grid_info()["column"] == 0
-                assert window.path_clock_card.grid_info()["row"] == 0
-                assert window.path_clock_card.grid_info()["column"] == 1
-                assert not window._path_clock_stacked
-                assert window.path_clock_card.winfo_rootx() >= (
-                    window.path_left.winfo_rootx()
-                    + window.path_left.winfo_width()
-                )
+                if window._path_clock_stacked:
+                    assert window.path_clock_card.grid_info()["row"] == 1
+                    assert window.path_clock_card.grid_info()["column"] == 0
+                    assert (
+                        window.path_clock_card.grid_info()["columnspan"]
+                        == 2
+                    )
+                else:
+                    assert window.path_clock_card.grid_info()["row"] == 0
+                    assert window.path_clock_card.grid_info()["column"] == 1
+                    assert window.path_clock_card.winfo_rootx() >= (
+                        window.path_left.winfo_rootx()
+                        + window.path_left.winfo_width()
+                    )
                 assert window.path_clock_expression.winfo_ismapped()
                 assert window.path_clock_result.winfo_ismapped()
+                assert window.path_clock_live_label.winfo_ismapped()
                 assert window._path_clock_expression_var.get() == "—"
                 assert window._path_clock_result_var.get() == "—"
                 required = window._required_content_size()
@@ -75,6 +83,9 @@ def test_initial_window_fits_content_in_both_languages(monkeypatch):
                 assert window.metrics_heading_label.winfo_ismapped()
                 assert window.metrics_frame.winfo_ismapped()
                 assert window.lan_frame.winfo_ismapped()
+                assert window.part_i_label.winfo_ismapped()
+                assert window.scheduled_click_separator.winfo_ismapped()
+                assert window.scheduled_click_frame.winfo_ismapped()
                 assert window.verdict_label.winfo_ismapped()
                 assert window.chart_canvas.winfo_ismapped()
                 assert window.status_label.winfo_ismapped()
@@ -139,6 +150,7 @@ def test_main_window_layout_scales_and_scrolls(monkeypatch):
         ordered_widgets = [
             window.reset_button.master,
             window.time_prefix_label.master,
+            window.scheduled_click_separator,
             window.scheduled_click_frame,
             window.path_frame,
             window.metrics_header_frame,
@@ -148,6 +160,9 @@ def test_main_window_layout_scales_and_scrolls(monkeypatch):
             window.chart_canvas,
         ]
         packed_children = window._body_frame.pack_slaves()
+        assert packed_children.index(window.mode_row) < packed_children.index(
+            ordered_widgets[0]
+        )
         order_start = packed_children.index(ordered_widgets[0])
         assert packed_children[
             order_start : order_start + len(ordered_widgets)
@@ -177,6 +192,41 @@ def test_main_window_layout_scales_and_scrolls(monkeypatch):
             window.retranslate_ui()
             root.update()
             style = app_module.ttk.Style(root)
+            assert window.part_i_label.cget("text") == i18n.t(
+                "part_i_title"
+            )
+            assert window.part_i_label.cget("style") == (
+                "SectionHeading.TLabel"
+            )
+            assert window.mode_buttons_frame.master is window.mode_row
+            assert (
+                window.mode_buttons_frame.pack_info()["side"] == "right"
+            )
+            assert window.part_i_label.winfo_rootx() < (
+                window.mode_buttons_frame.winfo_rootx()
+            )
+            assert all(
+                button.master is window.mode_buttons_frame
+                for button in window._mode_buttons.values()
+            )
+            assert str(
+                window.scheduled_click_separator.cget("orient")
+            ) == "horizontal"
+            assert window.scheduled_click_frame.cget("text") == i18n.t(
+                "scheduled_click_title"
+            )
+            assert window.scheduled_click_area_button.winfo_class() == (
+                "TButton"
+            )
+            assert window.scheduled_click_area_button.cget("text") == (
+                i18n.t("scheduled_click_select_area")
+            )
+            assert window.scheduled_click_separator.winfo_y() < (
+                window.scheduled_click_frame.winfo_y()
+            )
+            assert window.scheduled_click_arm_button.cget("text") == i18n.t(
+                "scheduled_click_arm"
+            )
             assert window.path_frame.cget("style") == (
                 "SectionTitle.TLabelframe"
             )
@@ -290,6 +340,7 @@ def test_main_window_layout_scales_and_scrolls(monkeypatch):
             assert window.path_clock_card.grid_info()["pady"] == (6, 0)
             assert window.path_clock_expression.winfo_ismapped()
             assert window.path_clock_result.winfo_ismapped()
+            assert window.path_clock_live_label.winfo_ismapped()
             assert window.metrics_header_frame.winfo_ismapped()
             assert window.metrics_heading_label.winfo_ismapped()
             assert window._pips_canvas.winfo_ismapped()
@@ -387,6 +438,13 @@ def test_main_window_layout_scales_and_scrolls(monkeypatch):
             assert unit_font.measure(expected_unit) <= (
                 window.path_average_unit.winfo_width()
             )
+            clock_live_font = app_module.tkfont.Font(
+                root=root,
+                font=style.lookup("ClockValue.TLabel", "font"),
+            )
+            assert clock_live_font.measure(
+                window._path_clock_live_var.get()
+            ) <= window.path_clock_live_label.winfo_width()
             assert window.path_average_card.winfo_width() <= (
                 window.path_frame.winfo_width()
             )
@@ -512,6 +570,7 @@ def test_main_window_layout_scales_and_scrolls(monkeypatch):
                     window.title_label,
                     window.subtitle_label,
                     window.lang_button,
+                    window.part_i_label,
                     *window._mode_buttons.values(),
                     window.host_label,
                     window.interval_label,
@@ -521,6 +580,9 @@ def test_main_window_layout_scales_and_scrolls(monkeypatch):
                     window.metrics_frame,
                     window._pips_canvas,
                     window.time_prefix_label,
+                    window.scheduled_click_separator,
+                    window.scheduled_click_frame,
+                    window.scheduled_click_arm_button,
                     window.lan_frame,
                     window.path_frame,
                     window.verdict_label,
@@ -564,6 +626,7 @@ def test_main_window_layout_scales_and_scrolls(monkeypatch):
                     for label in (
                         window.path_average_caption,
                         window.path_average_flow,
+                        window.path_clock_live_label,
                         window.path_clock_expression,
                         window.path_clock_result,
                     )

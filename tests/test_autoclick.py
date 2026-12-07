@@ -183,3 +183,24 @@ def test_scheduled_clicker_surfaces_click_exceptions(monkeypatch):
     assert errors == [error]
     assert not triggered.is_set()
     assert not clicker._thread.is_alive()
+
+
+def test_scheduled_clicker_surfaces_hko_clock_errors(monkeypatch):
+    target = datetime(2025, 1, 2, 12, 30, 1, tzinfo=HKO_TIMEZONE)
+    error = OSError("clock unavailable")
+    errors = []
+
+    def fail_clock(_offset):
+        raise error
+
+    monkeypatch.setattr(
+        autoclick.monitor,
+        "hko_now",
+        fail_clock,
+    )
+    clicker = autoclick.ScheduledClicker(on_error=errors.append)
+    clicker.arm(target, autoclick.RectangleArea(0, 0, 2, 2))
+    clicker._thread.join(1)
+
+    assert errors == [error]
+    assert not clicker._thread.is_alive()

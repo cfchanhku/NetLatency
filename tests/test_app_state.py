@@ -237,6 +237,9 @@ def _make_app():
     app._empty_host_dialog = None
     app._hko_tick_job = None
     app._hko_offset = 100.0
+    app._hko_sync_thread = None
+    app._hko_clock_requested = False
+    app._pending_scheduled_arm = None
     app._ntp_consecutive_failures = 0
     app._last_ntp_success_monotonic = None
     app._last_ntp_success_display = None
@@ -247,8 +250,22 @@ def _make_app():
     app._path_probe_title_var = FakeVar("")
     app._path_probe_average_var = FakeVar("")
     app._path_probe_average_unit_var = FakeVar("")
+    app._path_clock_live_var = FakeVar("")
     app._path_clock_expression_var = FakeVar("")
     app._path_clock_result_var = FakeVar("")
+    app.path_clock_live_label = FakeWidget()
+    app._scheduled_time_var = FakeVar("")
+    app._scheduled_area = None
+    app._scheduled_area_var = FakeVar("")
+    app._scheduled_status_var = FakeVar("")
+    app._scheduled_status_key = "scheduled_click_idle"
+    app._scheduled_status_error = None
+    app._scheduled_clicker = None
+    app._scheduled_click_generation = 0
+    app._area_picker = None
+    app.scheduled_click_area_button = FakeWidget()
+    app.scheduled_click_cancel_button = FakeWidget()
+    app.scheduled_click_test_button = FakeWidget()
     app.path_frame = FakeWidget()
     app.path_probe_title = FakeWidget()
     app.path_probe_text = FakeText(
@@ -771,6 +788,26 @@ def test_closing_cancels_scheduled_clicker():
     clicker.cancel.assert_called_once_with()
 
 
+def test_main_section_labels_are_localized_in_both_languages(monkeypatch):
+    monkeypatch.setattr(app_module.i18n, "_current", "en")
+    assert app_module.i18n.t("part_i_title") == (
+        "Part I - Network Latency Test"
+    )
+    assert app_module.i18n.t("scheduled_click_title") == (
+        "Part II - Scheduled Click"
+    )
+    assert app_module.i18n.t("scheduled_click_arm") == "Schedule start"
+
+    app_module.i18n.set_language("zh_HK")
+    assert app_module.i18n.t("part_i_title") == (
+        "第一部分 - 網絡延遲測試"
+    )
+    assert app_module.i18n.t("scheduled_click_title") == (
+        "第二部分 - 定時點擊"
+    )
+    assert app_module.i18n.t("scheduled_click_arm") == "排程開始"
+
+
 def test_scheduled_click_uses_hko_offset_and_updates_trigger_status(
     monkeypatch,
 ):
@@ -873,33 +910,185 @@ def test_scheduled_click_test_button_clicks_center_and_reports_errors(
     )
 
 
-def test_selected_area_button_toggles_selection_and_clears_it(monkeypatch):
+def test_area_picker_button_shows_cancel_and_clears_area_on_cancel(
+    monkeypatch,
+):
     monkeypatch.setattr(app_module.i18n, "_current", "en")
     app = _make_app()
-    app._scheduled_status_var = FakeVar("")
-    app._scheduled_status_key = "scheduled_click_idle"
-    app._scheduled_area_var = FakeVar("")
-    app._scheduled_area_selected_var = FakeVar(False)
-    app.scheduled_click_area_button = FakeWidget()
-    app.scheduled_click_cancel_button = FakeWidget()
-    app._scheduled_clicker = Mock()
+    app._scheduled_area = app_module.RectangleArea(1, 2, 9, 10)
 
-    app._on_scheduled_area_selected((10, 20, 30, 40))
+    class FakePicker:
+        def __init__(self, _master, _on_selected, on_cancel):
+            self.on_cancel = on_cancel
+            self.cancelled = False
 
-    assert app._scheduled_area_selected_var.get() is True
-    assert app._scheduled_area_var.get() == "(10, 20) - (30, 40)"
-    assert app.scheduled_click_area_button.options["text"] == (
-        app_module.i18n.TRANSLATIONS["en"]["scheduled_click_area_selected"]
-    )
+        def winfo_exists(self):
+            return True
+
+        def cancel(self):
+            self.cancelled = True
+            self.on_cancel()
+
+    monkeypatch.setattr(app_module, "AreaPicker", FakePicker)
 
     app._select_scheduled_area()
 
+    picker = app._area_picker
     assert app._scheduled_area is None
-    assert app._scheduled_area_selected_var.get() is False
+    assert app.scheduled_click_area_button.options["text"] == (
+        "Cancel"
+    )
+    assert app._scheduled_area_var.get() == "No area selected"
+
+    app._select_scheduled_area()
+
+    assert picker.cancelled is True
+    assert app._scheduled_area is None
+    assert app._area_picker is None
     assert app._scheduled_area_var.get() == "No area selected"
     assert app.scheduled_click_area_button.options["text"] == (
         app_module.i18n.TRANSLATIONS["en"]["scheduled_click_select_area"]
     )
+
+
+def test_confirmed_area_returns_button_to_select_area(monkeypatch):
+    monkeypatch.setattr(app_module.i18n, "_current", "en")
+    app = _make_app()
+
+    app._on_scheduled_area_selected((10, 20, 30, 40))
+
+    assert app._scheduled_area_var.get() == "(10, 20) - (30, 40)"
+    assert app.scheduled_click_area_button.options["text"] == "Select Area"
+
+
+def test_schedule_start_syncs_hko_without_starting_latency_monitor(
+    monkeypatch,
+):
+    fixed_time = datetime(
+        2026,
+        12,
+        7,
+        12,
+        0,
+        tzinfo=timezone(timedelta(hours=8)),
+    )
+    app = _make_app()
+    app._hko_offset = None
+    app._scheduled_area = app_module.RectangleArea(10, 20, 30, 40)
+    app._scheduled_time_var = FakeVar("12:00:01.250")
+    app._scheduled_status_var = FakeVar("")
+    app.scheduled_click_cancel_button = FakeWidget()
+    monkeypatch.setattr(
+        app_module.monitor,
+        "hko_now",
+        lambda offset: fixed_time if offset == 15.0 else pytest.fail(),
+    )
+    monkeypatch.setattr(
+        app_module,
+        "hko_now",
+        lambda offset: fixed_time if offset == 15.0 else pytest.fail(),
+    )
+    monkeypatch.setattr(
+        app_module.monitor,
+        "sync_hko_offset_with_error",
+        lambda: ((15.0, fixed_time.timestamp()), None),
+    )
+    threads = []
+
+    class CapturedThread:
+        def __init__(self, target, **_kwargs):
+            self.target = target
+            self.started = False
+            self.finished = False
+            threads.append(self)
+
+        def start(self):
+            self.started = True
+
+        def is_alive(self):
+            return self.started and not self.finished
+
+        def run(self):
+            self.target()
+            self.finished = True
+
+    class FakeClicker:
+        def __init__(self, offset, on_triggered, on_error):
+            self.offset = offset
+            self.on_triggered = on_triggered
+            self.on_error = on_error
+
+        def arm(self, target_dt, area):
+            self.target_dt = target_dt
+            self.area = area
+
+        def cancel(self):
+            pass
+
+    monkeypatch.setattr(app_module.threading, "Thread", CapturedThread)
+    monkeypatch.setattr(app_module, "ScheduledClicker", FakeClicker)
+
+    app._arm_scheduled_click()
+
+    assert not app._running.is_set()
+    assert app._hko_clock_requested is True
+    assert app._scheduled_status_key == "scheduled_click_syncing"
+    assert app.scheduled_click_cancel_button.options["state"] == "normal"
+    assert threads[0].started is True
+
+    threads[0].run()
+    app._apply_result(app._results.get_nowait())
+
+    assert app._hko_offset == 15.0
+    assert app._time_value_var.get() == "2026-12-07 12:00:00.000"
+    assert app._path_clock_live_var.get().endswith("12:00:00.000")
+    assert app._scheduled_clicker.offset == 15.0
+    assert app._scheduled_clicker.target_dt == fixed_time.replace(
+        second=1, microsecond=250000
+    )
+    assert app._scheduled_clicker.area == app._scheduled_area
+    assert app._scheduled_status_key == "scheduled_click_armed"
+
+
+def test_cancelling_pending_hko_sync_prevents_scheduled_click(monkeypatch):
+    app = _make_app()
+    app._hko_offset = None
+    app._scheduled_area = app_module.RectangleArea(10, 20, 30, 40)
+    app._scheduled_time_var = FakeVar("12:00:01.250")
+    app.scheduled_click_cancel_button = FakeWidget()
+    threads = []
+
+    class CapturedThread:
+        def __init__(self, target, **_kwargs):
+            self.target = target
+            self.started = False
+            self.finished = False
+            threads.append(self)
+
+        def start(self):
+            self.started = True
+
+        def is_alive(self):
+            return self.started and not self.finished
+
+        def run(self):
+            self.target()
+            self.finished = True
+
+    monkeypatch.setattr(app_module.threading, "Thread", CapturedThread)
+    monkeypatch.setattr(
+        app_module.monitor,
+        "sync_hko_offset_with_error",
+        lambda: (None, "network unavailable"),
+    )
+    app._arm_scheduled_click()
+    app._cancel_scheduled_click()
+    threads[0].run()
+    app._apply_result(app._results.get_nowait())
+
+    assert app._pending_scheduled_arm is None
+    assert app._scheduled_clicker is None
+    assert app._scheduled_status_key == "scheduled_click_idle"
 
 
 def test_hko_tick_is_cancelled_on_stop_and_restarted_on_start(
@@ -1396,6 +1585,7 @@ def test_path_clock_panel_uses_utc_and_localizes_average(monkeypatch):
         expected_now = fixed_time.astimezone(timezone.utc)
         for language in ("en", "zh_HK"):
             app_module.i18n.set_language(language)
+            app._refresh_hko_clock_display()
             app._refresh_path_clock_panel()
             average = app_module.i18n.t("path_probe_ms_value").format(
                 value="12.4"
@@ -1411,12 +1601,20 @@ def test_path_clock_panel_uses_utc_and_localizes_average(monkeypatch):
                     )
                 )
             )
+            assert app._path_clock_live_var.get() == (
+                f"{app_module.i18n.t('hko_time_prefix')}"
+                f"{app_module.monitor.format_clock_ms(fixed_time)}"
+            )
             for label in (
+                app.path_clock_live_label,
                 app.path_clock_expression,
                 app.path_clock_result,
             ):
-                assert label.cget("style") == "KpiValue.TLabel"
                 assert label.winfo_ismapped()
+                if label is app.path_clock_live_label:
+                    assert label.cget("style") == "ClockValue.TLabel"
+                    continue
+                assert label.cget("style") == "KpiValue.TLabel"
                 font = app_module.tkfont.Font(
                     root=app.root,
                     font=style.lookup(label.cget("style"), "font"),
@@ -1467,6 +1665,10 @@ def test_tick_hko_clock_refreshes_path_clock_and_reschedules(monkeypatch):
     app._tick_hko_clock()
 
     now_utc = fixed_time.astimezone(timezone.utc)
+    assert app._path_clock_live_var.get() == (
+        f"{app_module.i18n.t('hko_time_prefix')}"
+        f"{app_module.monitor.format_clock_ms(fixed_time)}"
+    )
     formatted_average = pathmetrics.format_ms(12.4, digits=1)
     assert formatted_average is not None
     assert app._path_clock_expression_var.get() == (
@@ -1612,8 +1814,13 @@ def test_metrics_heading_retranslates_and_fits_default_window():
                 assert app.path_clock_card.grid_info()["column"] == 1
             assert app.path_clock_expression.master is app.path_clock_card
             assert app.path_clock_result.master is app.path_clock_card
+            assert app.path_clock_live_label.master is app.path_clock_card
+            assert app.path_clock_live_label.winfo_ismapped()
             assert app.path_clock_expression.winfo_ismapped()
             assert app.path_clock_result.winfo_ismapped()
+            assert app.path_clock_live_label.cget("style") == (
+                "ClockValue.TLabel"
+            )
             if not app._path_clock_stacked:
                 assert app.path_clock_card.winfo_rootx() >= (
                     app.path_left.winfo_rootx()
@@ -1627,6 +1834,7 @@ def test_metrics_heading_retranslates_and_fits_default_window():
             assert app.path_average_unit.winfo_ismapped()
             assert app.path_clock_expression.winfo_ismapped()
             assert app.path_clock_result.winfo_ismapped()
+            assert app.path_clock_live_label.winfo_ismapped()
             assert app.path_clock_expression.cget("style") == (
                 "KpiValue.TLabel"
             )

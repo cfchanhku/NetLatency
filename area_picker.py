@@ -488,6 +488,10 @@ class AreaPicker(tk.Toplevel):
                 callback()
         return "break"
 
+    def cancel(self) -> None:
+        """Cancel the active selection through the same path as Escape."""
+        self._cancel()
+
     def _finish(self) -> None:
         self._finished = True
         self.destroy()
