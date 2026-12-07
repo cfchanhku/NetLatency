@@ -2,7 +2,31 @@
 
 All notable changes to this project are documented here. This project follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
-Version: 1.30.0
+Version: 1.31.1
+
+## [1.31.1] - 2026-12-07
+
+### Changed
+
+- Made the area-selection control a toggle labeled “Select area & press
+  Enter” before selection and “Selected” after confirmation; clicking it
+  again clears the selected area.
+- Added a stippled semi-transparent yellow circle and centered crosshair that
+  follows the pointer during area selection.
+- Expanded the borderless selection overlay across the virtual desktop for
+  multi-monitor use, using Windows virtual-screen metrics and macOS
+  CoreGraphics/Tk virtual-root geometry.
+
+## [1.31.0] - 2026-12-07
+
+### Added
+
+- Added millisecond-accurate HKO preset-time scheduling for a single mouse click.
+- Added a cross-platform, resizable rectangle area picker with repositionable
+  handles, a cursor crosshair, and virtual-desktop multi-monitor coverage.
+- Added the bilingual Scheduled Click panel with arm, cancel, and status
+  controls and a toggleable area-selection button.
+- Added `pynput` for mouse cursor movement and clicking.
 
 ## [1.30.0] - 2026-12-04
 

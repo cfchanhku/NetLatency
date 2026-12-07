@@ -37,6 +37,43 @@ def test_empty_host_dialog_translations_exist_in_both_languages():
         assert all(translations[key] for key in required_keys)
 
 
+def test_scheduled_click_translations_exist_in_both_languages():
+    required_keys = {
+        "scheduled_click_title",
+        "scheduled_click_preset_time",
+        "scheduled_click_time_hint",
+        "scheduled_click_select_area",
+        "scheduled_click_arm",
+        "scheduled_click_cancel",
+        "scheduled_click_test",
+        "scheduled_click_area_selected",
+        "scheduled_click_idle",
+        "scheduled_click_armed",
+        "scheduled_click_triggered",
+        "scheduled_click_tested",
+        "scheduled_click_invalid_time",
+        "scheduled_click_no_area",
+        "scheduled_click_hko_not_synced",
+        "scheduled_click_error",
+    }
+
+    for translations in i18n.TRANSLATIONS.values():
+        assert required_keys <= translations.keys()
+        assert all(translations[key] for key in required_keys)
+
+    assert (
+        i18n.TRANSLATIONS["en"]["scheduled_click_select_area"]
+        == "Select area & press Enter"
+    )
+    assert (
+        i18n.TRANSLATIONS["zh_HK"]["scheduled_click_select_area"]
+        == "選擇範圍並按 Enter"
+    )
+    assert i18n.t("scheduled_click_error").format(error="access denied")
+    i18n.set_language("zh_HK")
+    assert i18n.t("scheduled_click_error").format(error="拒絕存取")
+
+
 def test_translations_have_no_empty_strings():
     for translations in i18n.TRANSLATIONS.values():
         assert all(value for value in translations.values())

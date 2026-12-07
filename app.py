@@ -16,6 +16,13 @@ from tkinter import ttk
 import chart
 from chart import RingBuffer, map_y, y_bounds
 import advice
+from area_picker import AreaPicker, enable_windows_per_monitor_dpi_awareness
+from autoclick import (
+    RectangleArea,
+    ScheduledClicker,
+    move_and_click,
+    parse_preset_time,
+)
 import i18n
 import lan_diag
 import monitor
@@ -113,6 +120,7 @@ class LatencyApp:
     """Display TCP latency and Hong Kong Observatory time."""
 
     def __init__(self) -> None:
+        enable_windows_per_monitor_dpi_awareness()
         self.root = tk.Tk()
         self.root.withdraw()
         self.root.title("")
@@ -294,6 +302,20 @@ class LatencyApp:
         self._path_clock_result_var = tk.StringVar(value="")
         self._verdict_var = tk.StringVar(value=i18n.t("verdict_pending"))
         self._hko_offset: float | None = None
+        self._scheduled_time_var = tk.StringVar(value="")
+        self._scheduled_area_selected_var = tk.BooleanVar(value=False)
+        self._scheduled_area_var = tk.StringVar(
+            value=i18n.t("scheduled_click_no_area")
+        )
+        self._scheduled_status_var = tk.StringVar(
+            value=i18n.t("scheduled_click_idle")
+        )
+        self._scheduled_status_key = "scheduled_click_idle"
+        self._scheduled_status_error: str | None = None
+        self._scheduled_area: RectangleArea | None = None
+        self._scheduled_clicker: ScheduledClicker | None = None
+        self._scheduled_click_generation = 0
+        self._area_picker: AreaPicker | None = None
         self._ntp_consecutive_failures = 0
         self._last_ntp_success_monotonic: float | None = None
         self._last_ntp_success_display: str | None = None
@@ -466,6 +488,90 @@ class LatencyApp:
             style="ClockValue.TLabel",
         )
         self.time_value_label.pack(side="left", padx=(4, 0))
+
+        self.scheduled_click_frame = ttk.LabelFrame(
+            content,
+            text="",
+            style="SectionTitle.TLabelframe",
+            padding=6,
+        )
+        self.scheduled_click_frame.pack(fill="x", pady=(6, 0))
+        self.scheduled_click_frame.columnconfigure(1, weight=1)
+        self.scheduled_click_time_label = ttk.Label(
+            self.scheduled_click_frame, text=""
+        )
+        self.scheduled_click_time_label.grid(
+            row=0, column=0, sticky="w", padx=(0, 6)
+        )
+        self.scheduled_click_time_entry = ttk.Entry(
+            self.scheduled_click_frame,
+            textvariable=self._scheduled_time_var,
+            width=14,
+        )
+        self.scheduled_click_time_entry.grid(
+            row=0, column=1, sticky="ew"
+        )
+        self.scheduled_click_time_hint = ttk.Label(
+            self.scheduled_click_frame,
+            text="",
+            foreground="#666666",
+        )
+        self.scheduled_click_time_hint.grid(
+            row=1, column=1, sticky="w"
+        )
+        self.scheduled_click_area_button = ttk.Checkbutton(
+            self.scheduled_click_frame,
+            text="",
+            variable=self._scheduled_area_selected_var,
+            command=self._select_scheduled_area,
+        )
+        self.scheduled_click_area_button.grid(
+            row=2, column=0, sticky="w", pady=(4, 0)
+        )
+        self.scheduled_click_area_label = ttk.Label(
+            self.scheduled_click_frame,
+            textvariable=self._scheduled_area_var,
+            anchor="w",
+        )
+        self.scheduled_click_area_label.grid(
+            row=2, column=1, sticky="ew", padx=(6, 0), pady=(4, 0)
+        )
+        self.scheduled_click_actions = ttk.Frame(
+            self.scheduled_click_frame
+        )
+        self.scheduled_click_actions.grid(
+            row=3, column=0, columnspan=2, sticky="ew", pady=(4, 0)
+        )
+        self.scheduled_click_arm_button = ttk.Button(
+            self.scheduled_click_actions,
+            text="",
+            command=self._arm_scheduled_click,
+        )
+        self.scheduled_click_arm_button.pack(side="left")
+        self.scheduled_click_cancel_button = ttk.Button(
+            self.scheduled_click_actions,
+            text="",
+            command=self._cancel_scheduled_click,
+            state="disabled",
+        )
+        self.scheduled_click_cancel_button.pack(
+            side="left", padx=(4, 8)
+        )
+        self.scheduled_click_test_button = ttk.Button(
+            self.scheduled_click_actions,
+            text="",
+            command=self._test_scheduled_click,
+            state="disabled",
+        )
+        self.scheduled_click_test_button.pack(side="left")
+        self.scheduled_click_status_label = ttk.Label(
+            self.scheduled_click_actions,
+            textvariable=self._scheduled_status_var,
+            anchor="w",
+        )
+        self.scheduled_click_status_label.pack(
+            side="left", fill="x", expand=True
+        )
 
         self.path_frame = ttk.LabelFrame(
             content,
@@ -869,6 +975,8 @@ class LatencyApp:
             self.gateway_rtt_line_label,
             self.time_prefix_label,
             self.time_value_label,
+            self.scheduled_click_area_label,
+            self.scheduled_click_status_label,
             self.verdict_label,
         ]
         for widget in wrapped_widgets:
@@ -1210,6 +1318,28 @@ class LatencyApp:
             )
         )
         self.metrics_heading_label.configure(text=i18n.t("metrics_title"))
+        if hasattr(self, "scheduled_click_frame"):
+            self.scheduled_click_frame.configure(
+                text=i18n.t("scheduled_click_title")
+            )
+            self.scheduled_click_time_label.configure(
+                text=i18n.t("scheduled_click_preset_time")
+            )
+            self.scheduled_click_time_hint.configure(
+                text=i18n.t("scheduled_click_time_hint")
+            )
+            self._refresh_scheduled_area_button()
+            self.scheduled_click_arm_button.configure(
+                text=i18n.t("scheduled_click_arm")
+            )
+            self.scheduled_click_cancel_button.configure(
+                text=i18n.t("scheduled_click_cancel")
+            )
+            self.scheduled_click_test_button.configure(
+                text=i18n.t("scheduled_click_test")
+            )
+            self._refresh_scheduled_area_label()
+            self._render_scheduled_click_status()
         for key, label in self.metric_labels.items():
             label.configure(text=i18n.t(self._metric_label_keys[key]))
         self.time_prefix_label.configure(text=i18n.t("hko_time_prefix"))
@@ -1239,6 +1369,163 @@ class LatencyApp:
         new_language = "zh_HK" if i18n.get_language() == "en" else "en"
         i18n.set_language(new_language)
         self.retranslate_ui()
+
+    def _select_scheduled_area(self) -> None:
+        if self._scheduled_area is not None:
+            self._cancel_scheduled_click()
+            self._scheduled_area = None
+            self._scheduled_area_selected_var.set(False)
+            self._refresh_scheduled_area_label()
+            self._refresh_scheduled_area_button()
+            return
+
+        self._scheduled_area_selected_var.set(False)
+        picker = self._area_picker
+        if picker is not None:
+            try:
+                if picker.winfo_exists():
+                    picker.lift()
+                    picker.focus_force()
+                    return
+            except tk.TclError:
+                pass
+        if self._scheduled_clicker is not None:
+            self._cancel_scheduled_click()
+        self._area_picker = AreaPicker(
+            self.root,
+            self._on_scheduled_area_selected,
+            self._on_scheduled_area_cancelled,
+        )
+
+    def _on_scheduled_area_selected(
+        self, coordinates: tuple[int, int, int, int]
+    ) -> None:
+        self._area_picker = None
+        self._scheduled_area = RectangleArea(*coordinates)
+        self._scheduled_area_selected_var.set(True)
+        self._refresh_scheduled_area_label()
+        self._refresh_scheduled_area_button()
+        self._set_scheduled_click_status("scheduled_click_idle")
+
+    def _on_scheduled_area_cancelled(self) -> None:
+        self._area_picker = None
+        self._scheduled_area_selected_var.set(False)
+        self._refresh_scheduled_area_button()
+
+    def _refresh_scheduled_area_label(self) -> None:
+        area = self._scheduled_area
+        if area is None:
+            text = i18n.t("scheduled_click_no_area")
+        else:
+            text = f"({area.x1}, {area.y1}) - ({area.x2}, {area.y2})"
+        self._scheduled_area_var.set(text)
+
+    def _refresh_scheduled_area_button(self) -> None:
+        key = (
+            "scheduled_click_area_selected"
+            if self._scheduled_area is not None
+            else "scheduled_click_select_area"
+        )
+        self.scheduled_click_area_button.configure(text=i18n.t(key))
+        self._refresh_scheduled_test_button()
+
+    def _refresh_scheduled_test_button(self) -> None:
+        button = getattr(self, "scheduled_click_test_button", None)
+        if button is None:
+            return
+        enabled = (
+            self._scheduled_area is not None
+            and self._scheduled_status_key != "scheduled_click_armed"
+        )
+        button.configure(state="normal" if enabled else "disabled")
+
+    def _test_scheduled_click(self) -> None:
+        area = self._scheduled_area
+        if area is None:
+            self._set_scheduled_click_status("scheduled_click_no_area")
+            return
+        if self._scheduled_clicker is not None:
+            return
+        try:
+            move_and_click(*area.center())
+        except Exception as error:
+            self._set_scheduled_click_status(
+                "scheduled_click_error", str(error)
+            )
+        else:
+            self._set_scheduled_click_status("scheduled_click_tested")
+
+    def _set_scheduled_click_status(
+        self, key: str, error: str | None = None
+    ) -> None:
+        self._scheduled_status_key = key
+        self._scheduled_status_error = error
+        self._render_scheduled_click_status()
+        self.scheduled_click_cancel_button.configure(
+            state="normal" if key == "scheduled_click_armed" else "disabled"
+        )
+        self._refresh_scheduled_test_button()
+
+    def _render_scheduled_click_status(self) -> None:
+        text = i18n.t(self._scheduled_status_key)
+        error = getattr(self, "_scheduled_status_error", None)
+        if error is not None:
+            text = text.format(error=error)
+        self._scheduled_status_var.set(text)
+
+    def _arm_scheduled_click(self) -> None:
+        self._cancel_scheduled_click(update_status=False)
+        if self._scheduled_area is None:
+            self._set_scheduled_click_status("scheduled_click_no_area")
+            return
+        offset = self._hko_offset
+        if offset is None:
+            self._set_scheduled_click_status(
+                "scheduled_click_hko_not_synced"
+            )
+            return
+        try:
+            target_dt = parse_preset_time(
+                self._scheduled_time_var.get(),
+                monitor.hko_now(offset),
+            )
+        except ValueError:
+            self._set_scheduled_click_status(
+                "scheduled_click_invalid_time"
+            )
+            return
+
+        generation = self._scheduled_click_generation
+        clicker = ScheduledClicker(
+            offset,
+            on_triggered=lambda: self._results.put(
+                {
+                    "type": "scheduled_click_triggered",
+                    "generation": generation,
+                }
+            ),
+            on_error=lambda error: self._results.put(
+                {
+                    "type": "scheduled_click_error",
+                    "generation": generation,
+                    "error": str(error),
+                }
+            ),
+        )
+        self._scheduled_clicker = clicker
+        clicker.arm(target_dt, self._scheduled_area)
+        self._set_scheduled_click_status("scheduled_click_armed")
+
+    def _cancel_scheduled_click(self, update_status: bool = True) -> None:
+        clicker = getattr(self, "_scheduled_clicker", None)
+        self._scheduled_clicker = None
+        self._scheduled_click_generation = (
+            getattr(self, "_scheduled_click_generation", 0) + 1
+        )
+        if clicker is not None:
+            clicker.cancel()
+        if update_status and hasattr(self, "scheduled_click_cancel_button"):
+            self._set_scheduled_click_status("scheduled_click_idle")
 
     def _focus_host_entry(self, _event: object = None) -> None:
         self._host_entry.focus_set()
@@ -3041,7 +3328,21 @@ class LatencyApp:
     def _apply_result(self, result: dict[str, object]) -> None:
         result_type = result.get("type")
         value = result.get("value")
-        if result_type == "dns_result":
+        if result_type == "scheduled_click_triggered":
+            if result.get("generation") == self._scheduled_click_generation:
+                self._scheduled_clicker = None
+                self._set_scheduled_click_status(
+                    "scheduled_click_triggered"
+                )
+        elif result_type == "scheduled_click_error":
+            if result.get("generation") == self._scheduled_click_generation:
+                self._scheduled_clicker = None
+                error = result.get("error")
+                self._set_scheduled_click_status(
+                    "scheduled_click_error",
+                    str(error) if isinstance(error, str) else "",
+                )
+        elif result_type == "dns_result":
             if result.get("generation") != self._path_generation:
                 return
             elapsed_ms = result.get("elapsed_ms")
@@ -3417,6 +3718,7 @@ class LatencyApp:
 
     def _on_close(self) -> None:
         self._closing = True
+        self._cancel_scheduled_click(update_status=False)
         self._close_empty_host_dialog(focus_host=False)
         self._set_host_active(False)
         self._cancel_shortcut_job()

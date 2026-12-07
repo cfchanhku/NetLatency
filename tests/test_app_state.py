@@ -761,6 +761,147 @@ def test_closing_cancels_the_queue_poll_callback():
     assert app.root.destroyed is True
 
 
+def test_closing_cancels_scheduled_clicker():
+    app = _make_app()
+    clicker = Mock()
+    app._scheduled_clicker = clicker
+
+    app._on_close()
+
+    clicker.cancel.assert_called_once_with()
+
+
+def test_scheduled_click_uses_hko_offset_and_updates_trigger_status(
+    monkeypatch,
+):
+    app = _make_app()
+    app._scheduled_area = app_module.RectangleArea(1, 2, 11, 12)
+    app._scheduled_time_var = FakeVar("12:00:01.250")
+    app._scheduled_status_var = FakeVar("")
+    app._scheduled_status_key = "scheduled_click_idle"
+    app.scheduled_click_cancel_button = FakeWidget()
+    app._scheduled_click_generation = 0
+    app._hko_offset = 15.0
+    reference = datetime(
+        2026,
+        12,
+        7,
+        12,
+        0,
+        tzinfo=timezone(timedelta(hours=8)),
+    )
+    monkeypatch.setattr(
+        app_module.monitor,
+        "hko_now",
+        lambda offset: reference if offset == 15.0 else pytest.fail(),
+    )
+    created = []
+
+    class FakeClicker:
+        def __init__(self, offset, on_triggered, on_error):
+            self.offset = offset
+            self.on_triggered = on_triggered
+            self.on_error = on_error
+            created.append(self)
+
+        def arm(self, target_dt, area):
+            self.target_dt = target_dt
+            self.area = area
+
+        def cancel(self):
+            pass
+
+    monkeypatch.setattr(app_module, "ScheduledClicker", FakeClicker)
+
+    app._arm_scheduled_click()
+
+    clicker = created[0]
+    assert clicker.offset == 15.0
+    assert clicker.target_dt == reference.replace(
+        second=1, microsecond=250000
+    )
+    assert clicker.area == app._scheduled_area
+    assert app._scheduled_status_key == "scheduled_click_armed"
+
+    clicker.on_error(PermissionError("pointer access denied"))
+    app._apply_result(app._results.get_nowait())
+    assert app._scheduled_status_key == "scheduled_click_error"
+    assert app._scheduled_status_var.get() == (
+        "Click failed: pointer access denied"
+    )
+
+    clicker.on_triggered()
+    app._apply_result(app._results.get_nowait())
+
+    assert app._scheduled_status_key == "scheduled_click_triggered"
+    assert app._scheduled_clicker is None
+
+
+def test_scheduled_click_test_button_clicks_center_and_reports_errors(
+    monkeypatch,
+):
+    monkeypatch.setattr(app_module.i18n, "_current", "en")
+    app = _make_app()
+    app._scheduled_area = app_module.RectangleArea(10, 20, 30, 40)
+    app._scheduled_clicker = None
+    app._scheduled_status_var = FakeVar("")
+    app._scheduled_status_key = "scheduled_click_idle"
+    app.scheduled_click_cancel_button = FakeWidget()
+    app.scheduled_click_test_button = FakeWidget()
+    clicked = []
+    monkeypatch.setattr(
+        app_module,
+        "move_and_click",
+        lambda x, y: clicked.append((x, y)),
+    )
+
+    app._test_scheduled_click()
+
+    assert clicked == [(20, 30)]
+    assert app._scheduled_status_key == "scheduled_click_tested"
+    assert app._scheduled_status_var.get() == "Test click sent"
+
+    def fail_click(_x, _y):
+        raise PermissionError("pointer access denied")
+
+    monkeypatch.setattr(app_module, "move_and_click", fail_click)
+    app._test_scheduled_click()
+
+    assert app._scheduled_status_key == "scheduled_click_error"
+    assert app._scheduled_status_var.get() == (
+        "Click failed: pointer access denied"
+    )
+
+
+def test_selected_area_button_toggles_selection_and_clears_it(monkeypatch):
+    monkeypatch.setattr(app_module.i18n, "_current", "en")
+    app = _make_app()
+    app._scheduled_status_var = FakeVar("")
+    app._scheduled_status_key = "scheduled_click_idle"
+    app._scheduled_area_var = FakeVar("")
+    app._scheduled_area_selected_var = FakeVar(False)
+    app.scheduled_click_area_button = FakeWidget()
+    app.scheduled_click_cancel_button = FakeWidget()
+    app._scheduled_clicker = Mock()
+
+    app._on_scheduled_area_selected((10, 20, 30, 40))
+
+    assert app._scheduled_area_selected_var.get() is True
+    assert app._scheduled_area_var.get() == "(10, 20) - (30, 40)"
+    assert app.scheduled_click_area_button.options["text"] == (
+        app_module.i18n.TRANSLATIONS["en"]["scheduled_click_area_selected"]
+    )
+
+    app._select_scheduled_area()
+
+    assert app._scheduled_area is None
+    assert app._scheduled_area_selected_var.get() is False
+    assert app._scheduled_area_var.get() == "No area selected"
+    assert app.scheduled_click_area_button.options["text"] == (
+        app_module.i18n.TRANSLATIONS["en"]["scheduled_click_select_area"]
+    )
+
+
 def test_hko_tick_is_cancelled_on_stop_and_restarted_on_start(
     monkeypatch,
 ):

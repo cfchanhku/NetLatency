@@ -139,6 +139,7 @@ def test_main_window_layout_scales_and_scrolls(monkeypatch):
         ordered_widgets = [
             window.reset_button.master,
             window.time_prefix_label.master,
+            window.scheduled_click_frame,
             window.path_frame,
             window.metrics_header_frame,
             window.metrics_frame,

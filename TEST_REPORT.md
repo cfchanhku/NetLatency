@@ -1,35 +1,49 @@
-# QA Test Report — 1.30.0
+# QA Test Report — 1.31.1
 
-**Version:** 1.30.0
-**Date:** 2026-12-04
+**Version:** 1.31.1
+**Date:** 2026-12-07
 
 ## Automated Results
 
-Compilation command:
-`.venv/bin/python -m py_compile app.py monitor.py version.py`
-— **PASS** (exit 0).
+Full test command: `.venv\Scripts\python.exe -m pytest -q` — **344 passed,
+1 skipped, 1 failed** in 9.70 s.
 
-Full test command: `.venv/bin/python -m pytest tests -q -rs` — **320 passed**
-in 4.07 s; no skips were reported.
+The remaining failure is the existing viewport-sensitive
+`tests/test_layout.py::test_main_window_layout_scales_and_scrolls` assertion:
+at 480 × 480, the KPI text measures 55 px but its allocated width is 49 px.
+It does not exercise the area picker.
 
-Focused layout command:
-`.venv/bin/python -m pytest tests/test_layout.py -q -rs` — **1 passed,
-1 skipped** in 1.99 s. The Traditional Chinese initial-fit case skipped
-because it required 820 px while the usable display height was 819 px.
+Focused command:
+`.venv\Scripts\python.exe -m pytest -q tests\test_area_picker.py tests\test_autoclick.py tests\test_app_state.py tests\test_i18n.py`
+— **104 passed, 1 skipped** in 5.26 s.
 
-Version command: `.venv/bin/python -m version` printed `1.30.0`.
-The suite's network-related tests use mocks; no live network measurements
-were performed.
+The full suite's network-related tests use mocks; no live network
+measurements were performed.
 
-| Current release check | Result |
-|---|---|
-| Python compilation | The requested `py_compile` command passed |
-| Full test suite | 320 passed in 4.07 s; no skips reported |
-| Targeted UI regressions | 1 passed, 1 skipped in 1.99 s; the Traditional Chinese initial-fit case needed 820 px versus 819 px usable |
-| Request Path and localization | Bilingual per-probe formatting, DNS snapshots, failures, averaging, history limits, reset/stop behavior, and Help/Report content are covered by automated tests |
-| Version CLI and metadata | `.venv/bin/python -m version` prints 1.30.0; architecture/changelog consistency is checked |
-| Artifact naming checks | Build scripts use version-derived names; root Markdown and scripts are checked for legacy fixed artifact names |
-| Packaging | The 1.30.0 macOS DMG was created and its mounted app and ad-hoc signature verified. The generated plist's missing `CFBundleVersion` was added in the app bundle, and modern `diskutil image create from` was used after `hdiutil create` reported `Resource busy`; `build_mac.sh` was not changed. The app is not Developer ID signed or notarized. |
+Version command: `.venv\Scripts\python.exe -m version` printed `1.31.1`.
+No 1.31.1 packaging build was performed.
+
+## Scheduled Click Verification
+
+- Automated tests cover Windows per-monitor-v2 awareness and physical window
+  bounds, Windows virtual-screen metrics, mocked macOS virtual-bounds
+  dispatch, Tk virtual-root fallback, cursor tracking, rectangle normalization,
+  millisecond time parsing, HKO-clock polling, cancellation, click delay, and
+  error reporting. App tests cover the Test Click action and Scheduled Click
+  status handling.
+- The test run was performed on Windows, but selecting an area on both
+  physical monitors and a real pointer movement/click were not manually
+  exercised. Native geometry tests cover negative virtual-screen origins and
+  mocked physical bounds; the UI includes a Test Click button for manually
+  checking the selected area's center.
+- macOS was not available for manual verification. Native Aqua fullscreen,
+  alpha/topmost behavior, and `pynput` pointer coordinates remain unverified.
+- No real mouse click or live booking interaction was performed.
+
+## Historical 1.30.0 Verification Details
+
+The following Request Path measurements and packaging notes are retained from
+the 1.30.0 report and are not new 1.31.0 verification.
 
 ## Request Path UTC Readout
 
@@ -329,4 +343,4 @@ no pixel screenshot or packaging build was performed.
 ## Version Consistency
 
 `version.py`, the `Version:` header in `architecture.md`, and the
-`changelog.md` release entry all specify **1.30.0**.
+`changelog.md` release entry all specify **1.31.1**.

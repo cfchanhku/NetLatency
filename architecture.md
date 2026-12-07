@@ -1,10 +1,10 @@
 # Architecture
 
-Version: 1.30.0
+Version: 1.31.1
 
 ## Project Overview
 
-A lightweight Python desktop diagnostic tool for TCP latency to `smartplay.lcsd.gov.hk:443` and Hong Kong Observatory time from `stdtime.gov.hk` via NTP.
+A lightweight Python desktop diagnostic tool for TCP latency to `smartplay.lcsd.gov.hk:443`, Hong Kong Observatory time from `stdtime.gov.hk` via NTP, and optional scheduled mouse clicks against that clock.
 
 ## Goals & Non-Goals
 
@@ -12,12 +12,14 @@ Provide a simple cross-platform view of connection latency and NTP time. This is
 
 ## Tech Stack
 
-Python, Tkinter, `ntplib`, and PyInstaller; `pytest` is used for development testing.
+Python, Tkinter, `ntplib`, `pynput`, and PyInstaller; `pytest` is used for development testing.
 
 ## File Structure
 
 ```text
 app.py
+autoclick.py
+area_picker.py
 advice.py
 monitor.py
 pathmetrics.py
@@ -55,12 +57,16 @@ tests/
 ├── test_pathmetrics.py
 ├── test_pulse.py
 ├── test_layout.py
-└── test_rtt_benchmarks.py
+├── test_rtt_benchmarks.py
+├── test_area_picker.py
+└── test_autoclick.py
 ```
 
 ## Module Responsibilities
 
-- `app.py`: Tkinter interface, probe controls, result queue polling, chart rendering, recording lifecycle, report window, Local Network and Request Path panels, live assessment verdict, and display statistics. The main window measures its content and sizes itself to the usable screen.
+- `app.py`: Tkinter interface, probe controls, result queue polling, chart rendering, recording lifecycle, report window, Local Network, Request Path and Scheduled Click panels, live assessment verdict, and display statistics. The main window measures its content and sizes itself to the usable screen.
+- `autoclick.py`: Tk-free rectangle geometry, millisecond HKO preset-time parsing, delayed `pynput` mouse click helper, and cancellable scheduled click worker with error callbacks.
+- `area_picker.py`: borderless Tk `Toplevel` and Canvas overlay spanning the virtual desktop for drawing, moving, resizing, and confirming a global screen-space rectangle; Windows UI setup uses per-monitor-v2 DPI awareness and verifies physical overlay bounds.
 - `advice.py`: pure, deterministic threshold grading and assessment-key generation; no Tkinter, I/O, subprocess, or localization dependency.
 - `monitor.py`: measures site TCP latency and bounded DNS/router TCP probes, caches resolved site addresses, and provides HKO NTP offset and time helpers; contains no GUI code.
 - `pathmetrics.py`: Tk-free, I/O-free helpers for WAN RTT deltas, clamping, one-way RTT and click-to-server estimates, formatting, and the DNS-cache heuristic.
@@ -74,7 +80,29 @@ tests/
 
 ### UI
 
-The app title is “Network Latency Monitor” in English and “網絡延遲監測器” in Traditional Chinese. The title and header label are refreshed through `retranslate_ui()`. The title, full-label 9-point language toggle, version/developer subtitle, Local Network panel, Request Path panel, and live assessment verdict share a responsive main window. From top to bottom, the content stack places Reset/Start, Atomic Clock (HK Observatory), Request Path, the separate Metrics heading and six-pip indicator, the Metrics box, Local Network, verdict, and chart. The Request Path, Metrics, and Local Network titles use bold 10-point styles. There is 10 px of top padding before the clock, Request Path, and Metrics heading, and a 10 px gap between the Metrics box and Local Network. The Metrics heading frame and bordered Metrics frame have no external gap; the Metrics frame uses `(6, 2)` padding without an empty-label strip, and the five cell frames have zero vertical grid padding. The Atomic Clock prefix and timestamp use bold 10-point ttk styles. Its timestamp is red for visual emphasis only, not as a synchronization or health indicator. Request Path has a left column with the localized per-probe one-way history heading, a fixed five-line scrollable Text area, and a dark KPI card for the average latency value, localized unit, and path sequence; its right column contains the UTC-minus-average readout. The history Text uses a black background and green text. New probe lines append and scroll into view; language changes, Reset, Stop, and history trimming rebuild the Text from stored snapshots without changing their values. On a normal desktop, initial auto-fit shows all content without a body scrollbar when the usable screen height can accommodate it; the scrollbar appears only when content exceeds the available viewport. At 480×640, the clock and Request Path labels, list, KPI card, and stacked UTC readout, verdict, chart, and status bar fit without clipping in both languages; the measured heights are recorded in `TEST_REPORT.md`. The longest Request Path sample line measured 256 px and 290 px respectively, within the 430 px target. The Local Network panel follows Metrics and has only gateway identity and Gateway RTT rows; per-run DNS and path diagnostics are shown in Request Path and reports.
+The app title is “Network Latency Monitor” in English and “網絡延遲監測器” in Traditional Chinese. The title and header label are refreshed through `retranslate_ui()`. The title, full-label 9-point language toggle, version/developer subtitle, Local Network panel, Request Path panel, Scheduled Click panel, and live assessment verdict share a responsive main window. From top to bottom, the content stack places Reset/Start, Atomic Clock (HK Observatory), Scheduled Click, Request Path, the separate Metrics heading and six-pip indicator, the Metrics box, Local Network, verdict, and chart. The Scheduled Click panel accepts an `HH:MM:SS.mmm` preset in HKO time, opens a borderless area picker covering the virtual desktop, displays the selected screen coordinates, and provides Arm/Cancel controls, a Test Click button, and localized status. The picker lets the user draw a rectangle, move it, resize it with corner and edge handles, confirm with Enter or double-click, or cancel with Escape. The Request Path, Metrics and Local Network titles use bold 10-point styles. There is 10 px of top padding before the clock, Request Path, and Metrics heading, and a 10 px gap between the Metrics box and Local Network. The Metrics heading frame and bordered Metrics frame have no external gap; the Metrics frame uses `(6, 2)` padding without an empty-label strip, and the five cell frames have zero vertical grid padding. The Atomic Clock prefix and timestamp use bold 10-point ttk styles. Its timestamp is red for visual emphasis only, not as a synchronization or health indicator. Request Path has a left column with the localized per-probe one-way history heading, a fixed five-line scrollable Text area, and a dark KPI card for the average latency value, localized unit, and path sequence; its right column contains the UTC-minus-average readout. The history Text uses a black background and green text. New probe lines append and scroll into view; language changes, Reset, Stop, and history trimming rebuild the Text from stored snapshots without changing their values. On a normal desktop, initial auto-fit shows all content without a body scrollbar when the usable screen height can accommodate it; the scrollbar appears only when content exceeds the available viewport. At 480×640, the clock and Request Path labels, list, KPI card, and stacked UTC readout, verdict, chart, and status bar fit without clipping in both languages; the measured heights are recorded in `TEST_REPORT.md`. The longest Request Path sample line measured 256 px and 290 px respectively, within the 430 px target. The Local Network panel follows Metrics and has only gateway identity and Gateway RTT rows; per-run DNS and path diagnostics are shown in Request Path and reports.
+
+#### Scheduled Click
+
+The Scheduled Click panel is localized in English and Hong Kong Traditional
+Chinese. Preset times use the current HKO date and UTC+8 timezone, require a
+strict `HH:MM:SS.mmm` format, and must be in the future. Arm requires a selected
+rectangle and a synchronized HKO offset. The area checkbutton initially reads
+“Select area & press Enter”; after confirmation it reads “Selected” and stays
+checked. Clicking it again clears the selection. The borderless picker covers
+the virtual desktop using Windows virtual-screen metrics under per-monitor-v2
+DPI awareness and verifies the native window and Tk canvas bounds, or macOS
+CoreGraphics/Tk virtual-root geometry, and displays a stippled yellow circle
+with a centered crosshair at the pointer. The overlay returns global
+screen-space coordinates; the clicker targets the rectangle center. The
+optional Test Click button sends an immediate click to that center when no
+scheduled click is armed.
+`ScheduledClicker` waits coarsely until about 50 ms before the target, then
+polls `monitor.hko_now` until the target is reached. Cancel and main-window
+close signal its cancellation event. The click worker reports completion
+through the existing thread-safe result queue; only the Tk queue poll updates
+panel status. Mouse clicks wait 20 ms after pointer movement, and failures are
+shown in the panel status.
 
 #### Request Path layout and UTC readout
 
