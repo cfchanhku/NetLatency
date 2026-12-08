@@ -3,12 +3,13 @@
 A personal desktop network latency monitor for a public booking website. It measures site TCP latency, reports DNS and router-to-site path diagnostics, and displays Hong Kong Observatory time via NTP. It does not automate bookings or improve booking success rates.
 
 Below the header and Part I recording-mode row, the main window places the
-Host/Interval controls, five metric values and six-pip indicator, Reset/Start,
-**Atomic Clock (HK Observatory)**, Part II Scheduled Click, Request Path,
-Local Network, the assessment, the chart, and Help/status. The metrics are
-inside Part I above Reset/Start; there is no separate Metrics section. The
-running Average is drawn on the chart and included in reports, but is not one
-of the five displayed metric values.
+Host/Interval controls, then a compact line with the **Atomic Clock (HK
+Observatory)** and six-pip indicator. Part I's five metric values and
+Reset/Start controls occupy two rows directly below. Part II Scheduled Click,
+Request Path, Local Network, the assessment, chart, and Help/status follow.
+There is no separate Metrics section. The running Average is drawn on the
+chart and included in reports, but is not one of the five displayed metric
+values.
 
 The clock caption and time value are bold; red is visual emphasis only, not a
 time-sync health indicator. The Request Path and Local Network section
@@ -23,10 +24,9 @@ The visible Request Path panel includes:
 - **Click -> Server (1-way):** DNS lookup duration plus half the latest site
   RTT, shown with its DNS and path components as an estimate.
 
-A scrollable per-probe list and a compact dark average-latency KPI card stay
-in the left column. The right column shows the Atomic Clock with the same
-bold 10 pt prefix and red full timestamp (`YYYY-MM-DD HH:MM:SS.mmm`) as
-Part I, followed by the current UTC time minus the one-way average. The two
+The Request Path right column shows the current UTC time and its difference
+from the one-way average; it no longer duplicates the Part I Atomic Clock.
+The history and average-latency KPI remain in the left column, and the two
 columns stack on narrower windows. Schedule start clears any prior
 UTC-minus-average readout; it remains clear while Part I is idle to avoid
 showing stale values.

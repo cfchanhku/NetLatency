@@ -41,6 +41,10 @@ def test_initial_window_fits_or_scrolls_content_in_both_languages(monkeypatch):
                 assert window.path_body.grid_info()["row"] == 1
                 assert window.path_left.master is window.path_body
                 assert window.path_clock_card.master is window.path_body
+                assert window.path_clock_card.winfo_children() == [
+                    window.path_clock_expression,
+                    window.path_clock_result,
+                ]
                 assert window.path_left.grid_info()["row"] == 0
                 assert window.path_left.grid_info()["column"] == 0
                 if window._path_clock_stacked:
@@ -59,7 +63,8 @@ def test_initial_window_fits_or_scrolls_content_in_both_languages(monkeypatch):
                     )
                 assert window.path_clock_expression.winfo_ismapped()
                 assert window.path_clock_result.winfo_ismapped()
-                assert window.path_clock_live_label.winfo_ismapped()
+                assert not hasattr(window, "path_clock_live_label")
+                assert not hasattr(window, "path_clock_prefix_label")
                 assert window._path_clock_expression_var.get() == "—"
                 assert window._path_clock_result_var.get() == "—"
                 required = window._required_content_size()
@@ -127,11 +132,18 @@ def test_main_window_layout_scales_and_scrolls(monkeypatch):
         assert len(
             {id(label) for label in window.metric_value_labels.values()}
         ) == 5
-        assert len(window.metrics_values_frame.winfo_children()) == 5
-        metric_cells = window.metrics_values_frame.winfo_children()
+        metric_cells = [
+            label.master for label in window.metric_labels.values()
+        ]
+        assert len(metric_cells) == 5
         assert metric_cells[0] is window.metric_labels["latest"].master
         assert window.metric_labels["latest"].master.grid_info()["row"] == 0
         assert window.metric_labels["latest"].master.grid_info()["column"] == 0
+        assert len(window.metrics_values_frame.grid_slaves(row=0)) == 3
+        assert len(window.metrics_values_frame.grid_slaves(row=1)) == 3
+        assert window.metric_labels["maximum"].master.grid_info()["row"] == 0
+        assert window.metric_labels["loss"].master.grid_info()["row"] == 1
+        assert window.metric_labels["probes"].master.grid_info()["row"] == 1
         assert window._pips_canvas.master is window.metrics_header_frame
         assert window.metrics_header_frame.master is window.metrics_frame
         assert window.metrics_values_frame.master is window.metrics_frame
@@ -140,8 +152,6 @@ def test_main_window_layout_scales_and_scrolls(monkeypatch):
         ordered_widgets = [
             window.host_label.master,
             window.metrics_frame,
-            window.reset_button.master,
-            window.time_prefix_label.master,
             window.scheduled_click_separator,
             window.scheduled_click_frame,
             window.path_frame,
@@ -170,6 +180,14 @@ def test_main_window_layout_scales_and_scrolls(monkeypatch):
             window.time_value_label.master
             is window.time_prefix_label.master
         )
+        assert window.time_prefix_label.master.master is (
+            window.metrics_header_frame
+        )
+        assert window.time_prefix_label.master.pack_info()["side"] == "left"
+        assert window.reset_button.master.master is (
+            window.metrics_values_frame
+        )
+        assert window.reset_button.master.grid_info()["row"] == 1
         assert window.time_prefix_label.cget("style") == (
             "ClockLabel.TLabel"
         )
@@ -177,13 +195,9 @@ def test_main_window_layout_scales_and_scrolls(monkeypatch):
             "ClockValue.TLabel"
         )
         window._time_value_var.set("2026-12-03 17:19:01.575")
-        window._path_clock_live_var.set("2026-12-03 17:19:01.575")
         for language in ("en", "zh_HK"):
             i18n.set_language(language)
             window.retranslate_ui()
-            window._path_clock_live_var.set(
-                "2026-12-03 17:19:01.575"
-            )
             root.update()
             style = app_module.ttk.Style(root)
             assert window.part_i_label.cget("text") == i18n.t(
@@ -256,24 +270,16 @@ def test_main_window_layout_scales_and_scrolls(monkeypatch):
                 == app_module.PATH_PROBE_FOREGROUND
                 == "#00FF00"
             )
-            assert vertical_gap(
-                window.reset_button.master,
-                window.time_prefix_label.master,
-            ) >= 8
-            assert vertical_gap(
-                window.time_prefix_label.master,
-                window.path_frame,
-            ) >= 8
-            assert vertical_gap(
-                window.metrics_frame,
-                window.reset_button.master,
-            ) >= 0
+            assert window.metrics_frame.winfo_rooty() >= (
+                window.host_label.master.winfo_rooty()
+                + window.host_label.master.winfo_height()
+            )
             first_metric_cell = window.metric_labels["latest"].master
             first_cell_offset = (
                 first_metric_cell.winfo_rooty()
                 - window.metrics_frame.winfo_rooty()
             )
-            assert first_cell_offset >= 24
+            assert first_cell_offset < window.metrics_frame.winfo_height()
             metrics_to_lan_gap = vertical_gap(
                 window.path_frame,
                 window.lan_frame,
@@ -313,9 +319,6 @@ def test_main_window_layout_scales_and_scrolls(monkeypatch):
         for language in ("en", "zh_HK"):
             i18n.set_language(language)
             window.retranslate_ui()
-            window._path_clock_live_var.set(
-                "2026-12-03 17:19:01.575"
-            )
             root.geometry("480x640")
             root.update()
             probe_text = window.path_probe_text.get("1.0", "end-1c")
@@ -331,22 +334,33 @@ def test_main_window_layout_scales_and_scrolls(monkeypatch):
             assert window.path_clock_card.grid_info()["pady"] == (6, 0)
             assert window.path_clock_expression.winfo_ismapped()
             assert window.path_clock_result.winfo_ismapped()
-            assert window.path_clock_live_label.winfo_ismapped()
-            assert window.path_clock_prefix_label.winfo_ismapped()
-            assert window.path_clock_prefix_label.cget("style") == (
-                "ClockLabel.TLabel"
-            )
-            assert window.path_clock_live_label.cget("style") == (
-                "ClockValue.TLabel"
-            )
+            assert window.path_clock_card.winfo_children() == [
+                window.path_clock_expression,
+                window.path_clock_result,
+            ]
+            assert not hasattr(window, "path_clock_live_label")
+            assert not hasattr(window, "path_clock_prefix_label")
             assert window.metrics_header_frame.winfo_ismapped()
             assert window._pips_canvas.winfo_ismapped()
+            assert window._part_i_clock_stacked
+            assert window._part_i_pips_below_clock
+            assert (
+                window._pips_canvas.winfo_rooty()
+                >= window.time_value_label.winfo_rooty()
+                + window.time_value_label.winfo_height()
+            )
             assert window.time_prefix_label.winfo_ismapped()
             assert window.time_value_label.winfo_ismapped()
-            assert (
-                window.time_prefix_label.winfo_y()
-                == window.time_value_label.winfo_y()
-            )
+            if window._part_i_clock_stacked:
+                assert (
+                    window.time_prefix_label.winfo_y()
+                    < window.time_value_label.winfo_y()
+                )
+            else:
+                assert (
+                    window.time_prefix_label.winfo_y()
+                    == window.time_value_label.winfo_y()
+                )
             time_panel = window.time_prefix_label.master
             style = app_module.ttk.Style(root)
             prefix_font = app_module.tkfont.Font(
@@ -375,41 +389,17 @@ def test_main_window_layout_scales_and_scrolls(monkeypatch):
             timestamp_width = value_font.measure(timestamp)
             assert prefix_width <= window.time_prefix_label.winfo_width()
             assert timestamp_width <= window.time_value_label.winfo_width()
-            assert prefix_width + 4 + timestamp_width <= (
-                time_panel.winfo_width()
-            )
+            if window._part_i_clock_stacked:
+                assert prefix_width <= time_panel.winfo_width()
+                assert timestamp_width <= time_panel.winfo_width()
+            else:
+                assert prefix_width + 4 + timestamp_width <= (
+                    time_panel.winfo_width()
+                )
             assert (
                 window.time_value_label.winfo_x()
                 + window.time_value_label.winfo_width()
                 <= time_panel.winfo_width()
-            )
-            path_prefix_font = app_module.tkfont.Font(
-                root=root,
-                font=style.lookup("ClockLabel.TLabel", "font"),
-            )
-            path_value_font = app_module.tkfont.Font(
-                root=root,
-                font=style.lookup("ClockValue.TLabel", "font"),
-            )
-            assert path_prefix_font.actual("weight") == "bold"
-            assert path_prefix_font.actual("size") == 10
-            assert path_value_font.actual("weight") == "bold"
-            assert path_value_font.actual("size") == 10
-            assert style.lookup("ClockValue.TLabel", "foreground") == (
-                "#c62828"
-            )
-            assert style.lookup("ClockLabel.TLabel", "foreground") == (
-                "#202020"
-            )
-            assert style.lookup("ClockPanel.TFrame", "background") == (
-                "#f0f0f0"
-            )
-            path_timestamp = window._path_clock_live_var.get()
-            assert len(path_timestamp) == 23
-            assert path_prefix_font.measure(
-                window.path_clock_prefix_label.cget("text")
-            ) + 4 + path_value_font.measure(path_timestamp) <= (
-                window.path_clock_header.winfo_width()
             )
             assert window.path_probe_title.winfo_ismapped()
             assert window.path_probe_average.winfo_ismapped()
@@ -447,13 +437,6 @@ def test_main_window_layout_scales_and_scrolls(monkeypatch):
             assert unit_font.measure(expected_unit) <= (
                 window.path_average_unit.winfo_width()
             )
-            clock_live_font = app_module.tkfont.Font(
-                root=root,
-                font=style.lookup("ClockValue.TLabel", "font"),
-            )
-            assert clock_live_font.measure(
-                window._path_clock_live_var.get()
-            ) <= window.path_clock_live_label.winfo_width()
             assert window.path_average_card.winfo_width() <= (
                 window.path_frame.winfo_width()
             )
@@ -530,9 +513,6 @@ def test_main_window_layout_scales_and_scrolls(monkeypatch):
             for language in ("en", "zh_HK"):
                 i18n.set_language(language)
                 window.retranslate_ui()
-                window._path_clock_live_var.set(
-                    "2026-12-03 17:19:01.575"
-                )
                 root.geometry("480x640")
                 root.update_idletasks()
                 root.update()
@@ -628,7 +608,6 @@ def test_main_window_layout_scales_and_scrolls(monkeypatch):
                     for label in (
                         window.path_average_caption,
                         window.path_average_flow,
-                        window.path_clock_live_label,
                         window.path_clock_expression,
                         window.path_clock_result,
                     )

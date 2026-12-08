@@ -251,11 +251,8 @@ def _make_app():
     app._path_probe_title_var = FakeVar("")
     app._path_probe_average_var = FakeVar("")
     app._path_probe_average_unit_var = FakeVar("")
-    app._path_clock_live_var = FakeVar("")
     app._path_clock_expression_var = FakeVar("")
     app._path_clock_result_var = FakeVar("")
-    app.path_clock_prefix_label = FakeWidget()
-    app.path_clock_live_label = FakeWidget()
     app._scheduled_time_var = FakeVar("")
     app._scheduled_area = None
     app._scheduled_area_var = FakeVar("")
@@ -331,7 +328,6 @@ def _prepare_retranslation(app):
     app.help_button = FakeWidget()
     app.lang_button = FakeWidget()
     app.metrics_frame = FakeWidget()
-    app.path_clock_prefix_label = FakeWidget()
     app.scheduled_click_arm_button = FakeWidget()
     app.time_prefix_label = FakeWidget()
     app.lan_frame = FakeWidget()
@@ -1148,7 +1144,6 @@ def test_schedule_start_syncs_hko_without_starting_latency_monitor(
 
     assert app._hko_offset == 15.0
     assert app._time_value_var.get() == "2026-12-07 12:00:00.000"
-    assert app._path_clock_live_var.get().endswith("12:00:00.000")
     assert app._scheduled_clicker.offset == 15.0
     assert app._scheduled_clicker.target_dt == fixed_time.replace(
         second=1, microsecond=250000
@@ -1694,6 +1689,7 @@ def test_path_clock_panel_uses_utc_and_localizes_average(monkeypatch):
             app.retranslate_ui()
             app._refresh_hko_clock_display()
             app._refresh_path_clock_panel()
+            app.root.update()
             average = app_module.i18n.t("path_probe_ms_value").format(
                 value="12.4"
             )
@@ -1708,41 +1704,14 @@ def test_path_clock_panel_uses_utc_and_localizes_average(monkeypatch):
                     )
                 )
             )
-            assert app._path_clock_live_var.get() == (
+            assert app._time_value_var.get() == (
                 app_module.format_timestamp_ms(fixed_time)
             )
-            assert app.path_clock_prefix_label.cget("text") == (
-                app_module.i18n.t("hko_time_prefix")
-            )
             for label in (
-                app.path_clock_prefix_label,
-                app.path_clock_live_label,
                 app.path_clock_expression,
                 app.path_clock_result,
             ):
                 assert label.winfo_ismapped()
-                if label in (
-                    app.path_clock_prefix_label,
-                    app.path_clock_live_label,
-                ):
-                    style_name = (
-                        "ClockLabel.TLabel"
-                        if label is app.path_clock_prefix_label
-                        else "ClockValue.TLabel"
-                    )
-                    assert label.cget("style") == style_name
-                    font = app_module.tkfont.Font(
-                        root=app.root,
-                        font=style.lookup(style_name, "font"),
-                    )
-                    assert font.actual("weight") == "bold"
-                    assert font.actual("size") == 10
-                    assert style.lookup(style_name, "foreground") == (
-                        "#202020"
-                        if label is app.path_clock_prefix_label
-                        else app_module.PULSE_ON_COLOR
-                    )
-                    continue
                 assert label.cget("style") == "KpiValue.TLabel"
                 font = app_module.tkfont.Font(
                     root=app.root,
@@ -1774,7 +1743,7 @@ def test_path_clock_panel_uses_utc_and_localizes_average(monkeypatch):
         app_module.i18n.set_language(original_language)
 
 
-def test_tick_hko_clock_refreshes_path_clock_and_reschedules(monkeypatch):
+def test_tick_hko_clock_refreshes_part_i_and_request_readout(monkeypatch):
     fixed_time = datetime(
         2026,
         12,
@@ -1794,7 +1763,7 @@ def test_tick_hko_clock_refreshes_path_clock_and_reschedules(monkeypatch):
     app._tick_hko_clock()
 
     now_utc = fixed_time.astimezone(timezone.utc)
-    assert app._path_clock_live_var.get() == (
+    assert app._time_value_var.get() == (
         app_module.format_timestamp_ms(fixed_time)
     )
     formatted_average = pathmetrics.format_ms(12.4, digits=1)
@@ -1817,7 +1786,7 @@ def test_tick_hko_clock_refreshes_path_clock_and_reschedules(monkeypatch):
     assert len(app.root.after_calls) == scheduled_count
 
 
-def test_metrics_move_into_part_i_above_buttons_and_fit_default_window():
+def test_part_i_uses_two_rows_below_host_for_metrics_controls_and_clock():
     original_language = app_module.i18n.get_language()
     app_module.i18n.set_language("en")
     try:
@@ -1841,13 +1810,23 @@ def test_metrics_move_into_part_i_above_buttons_and_fit_default_window():
         ]
         assert app.metrics_header_frame.pack_slaves() == [
             app._pips_canvas,
+            app.time_prefix_label.master,
         ]
         assert app._pips_canvas.master is app.metrics_header_frame
+        assert app.metrics_header_frame.master is app.metrics_frame
         assert app.metrics_values_frame.master is app.metrics_frame
-        assert len(app.metrics_values_frame.winfo_children()) == 5
-        assert len(app.metrics_values_frame.grid_slaves(row=0)) == 2
-        assert len(app.metrics_values_frame.grid_slaves(row=1)) == 2
-        assert len(app.metrics_values_frame.grid_slaves(row=2)) == 1
+        assert len(app.metrics_values_frame.winfo_children()) == 6
+        assert len(app.metrics_values_frame.grid_slaves(row=0)) == 3
+        assert len(app.metrics_values_frame.grid_slaves(row=1)) == 3
+        assert app.metric_labels["maximum"].master.grid_info()["row"] == 0
+        assert app.metric_labels["loss"].master.grid_info()["row"] == 1
+        assert app.metric_labels["probes"].master.grid_info()["row"] == 1
+        assert app.time_prefix_label.master.master is (
+            app.metrics_header_frame
+        )
+        assert app.time_prefix_label.master.pack_info()["side"] == "left"
+        assert app.reset_button.master.master is app.metrics_values_frame
+        assert app.reset_button.master.grid_info()["row"] == 1
         assert all(
             cell.grid_info()["pady"] == 0
             for cell in app.metrics_values_frame.winfo_children()
@@ -1855,8 +1834,8 @@ def test_metrics_move_into_part_i_above_buttons_and_fit_default_window():
         body_children = app._body_frame.pack_slaves()
         controls_index = body_children.index(app.host_label.master)
         metrics_index = body_children.index(app.metrics_frame)
-        buttons_index = body_children.index(app.reset_button.master)
-        assert controls_index < metrics_index < buttons_index
+        divider_index = body_children.index(app.scheduled_click_separator)
+        assert controls_index < metrics_index < divider_index
         assert not hasattr(app, "metrics_heading_label")
         original_values = tuple(
             variable.get() for variable in app._metric_vars.values()
@@ -1926,22 +1905,17 @@ def test_metrics_move_into_part_i_above_buttons_and_fit_default_window():
                 assert app._body_canvas.winfo_width() >= 760
                 assert app.path_clock_card.grid_info()["row"] == 0
                 assert app.path_clock_card.grid_info()["column"] == 1
+            assert app.path_clock_card.winfo_children() == [
+                app.path_clock_expression,
+                app.path_clock_result,
+            ]
+            assert not hasattr(app, "path_clock_header")
+            assert not hasattr(app, "path_clock_prefix_label")
+            assert not hasattr(app, "path_clock_live_label")
             assert app.path_clock_expression.master is app.path_clock_card
             assert app.path_clock_result.master is app.path_clock_card
-            assert app.path_clock_header.master is app.path_clock_card
-            assert app.path_clock_prefix_label.master is (
-                app.path_clock_header
-            )
-            assert app.path_clock_live_label.master is (
-                app.path_clock_header
-            )
-            assert app.path_clock_live_label.winfo_ismapped()
-            assert app.path_clock_prefix_label.winfo_ismapped()
             assert app.path_clock_expression.winfo_ismapped()
             assert app.path_clock_result.winfo_ismapped()
-            assert app.path_clock_live_label.cget("style") == (
-                "ClockValue.TLabel"
-            )
             if not app._path_clock_stacked:
                 assert app.path_clock_card.winfo_rootx() >= (
                     app.path_left.winfo_rootx()
@@ -1955,7 +1929,6 @@ def test_metrics_move_into_part_i_above_buttons_and_fit_default_window():
             assert app.path_average_unit.winfo_ismapped()
             assert app.path_clock_expression.winfo_ismapped()
             assert app.path_clock_result.winfo_ismapped()
-            assert app.path_clock_live_label.winfo_ismapped()
             assert app.path_clock_expression.cget("style") == (
                 "KpiValue.TLabel"
             )

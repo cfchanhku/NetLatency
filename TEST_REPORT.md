@@ -1,49 +1,41 @@
-# QA Test Report — 1.34.0
+# QA Test Report — 1.35.0
 
-**Version:** 1.34.0  
-**Date:** 2026-12-07
+**Version:** 1.35.0  
+**Date:** 2026-12-08
 
 ## Automated Results
 
-Full test command: `.venv\Scripts\python.exe -m pytest -q` — **356 passed,
-1 skipped** in 12.57 s.
+Full test command: `.venv\Scripts\python.exe -m pytest -q` — **357 passed**
+in 10.84 s.
 
 Layout command:
 `.venv\Scripts\python.exe -m pytest -q -rs tests\test_layout.py` —
-**2 passed** in 7.22 s. Both default-size languages and the forced 480 × 640
-layout passed; when required content exceeded the usable screen, the test
-verified the clamped window and visible scrollbar instead of skipping.
+**2 passed** in 4.84 s. The regression checks cover both languages, the
+three-plus-two Part I metric rows, Reset/Start placement, the relocated
+Atomic Clock below Host, and the Request Path right panel without a live
+Atomic Clock. At 480 × 640, the Part I clock labels stack and the pips move
+below them; the Request Path readouts stack below the left history/KPI.
 
-Version command: `.venv\Scripts\python.exe -m version` printed `1.34.0`.
+Version command: `.venv\Scripts\python.exe -m version` printed `1.35.0`.
 No packaging build was performed.
 
-The project `.venv` uses Python 3.13.3 with system site packages enabled so
-the preinstalled project test/runtime dependencies are available. Tk layout
-tests ran against the available Windows display. Gateway discovery and
-network/time-dependent behavior were mocked; no live latency or NTP
-measurements were performed.
+Tk layout tests ran against the available Windows display. Gateway discovery,
+HKO time, clicker callbacks, and network operations were mocked; no live
+latency or NTP measurements were performed.
 
-## Layout Measurements
+## Layout Coverage
 
-The development display's usable area was 1713 × 822 px. English startup
-content required 906 px, greater than the available 822 px; the window
-remained within the usable screen and showed the body scrollbar. A separate
-direct Tk measurement recorded the following:
+Part I now puts its live Observatory clock and six-pip indicator on a compact
+line directly below Host/Interval. Latest, Min, and Max occupy the first row;
+Loss rate and Probes share the second row with Reset/Start. The running
+Average remains in the chart and reports, not the five displayed metric
+values. Request Path keeps its history and average KPI on the left; the right
+panel contains only the UTC-time expression and UTC-minus-average result.
 
-| Language | Required startup size | Actual startup size | Body content / viewport height | Scrollbar |
-|---|---:|---:|---:|---|
-| English | 804 × 906 px | 804 × 822 px | 878 / 794 px | Visible |
-| Traditional Chinese | 414 × 1070 px | 771 × 822 px | 1041 / 793 px | Visible |
-
-At forced 480 × 640 px, both languages used the stacked Request Path clock
-layout and a visible body scrollbar. English measured 1006 px body content
-with a 612 px viewport and an 84 px Part I metrics block; Traditional Chinese
-measured 1041 px content with a 611 px viewport and an 87 px metrics block.
-In both languages the metrics are between Host/Interval and Reset/Start, and
-the Request Path clock, path history/KPI, status, and 120 px-minimum chart
-remain reachable without individual widget clipping. The automated test
-checks scroll-region bounds, wrapping, and both languages. These are Tk
-measurements, not pixel screenshots or manual visual verification.
+The automated layout tests also exercise both languages at narrow window
+sizes, check mapped controls and scroll behavior, and verify that the
+Request Path right panel has no Atomic Clock prefix/value widgets. These are
+Tk geometry checks, not pixel screenshots or manual visual verification.
 
 ## Manual and Mocked Verification Scope
 
@@ -51,20 +43,13 @@ measurements, not pixel screenshots or manual visual verification.
   armed-click cancellation, preserving Part I's running clock, freezing the
   last timestamp after a stopped pending sync, language-dependent labels,
   cleared Request Path readout, full timestamp format, 10 pt bold red clock
-  value, and Part I metric placement.
+  value, and the two-row Part I layout.
 - **Mocked:** HKO offset/time, clicker callbacks and pointer actions, gateway
   discovery, and network operations. No actual click or live server request
   was made.
 - **Not manually verified:** selecting a region on physical monitors, a real
   mouse click, live HKO synchronization, macOS/Aqua rendering, or pixel-level
   visual inspection. No booking interaction was performed.
-
-Diagnostic command: `.venv\Scripts\python.exe -m pytest -q -rs` — one run
-completed with **357 passed** and no skips. The full `-q` run reported one
-skip because Python could not locate `tcl8.6\init.tcl`; another diagnostic
-run reported the same Tcl/Tk initialization issue. The isolated layout run
-passed, so the intermittent skip is environmental rather than an assertion
-failure.
 
 ## Historical 1.33.0 QA Report
 

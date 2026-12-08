@@ -102,7 +102,7 @@ def test_start_retranslate_stop_restart_and_close_lifecycle(monkeypatch):
         assert canvas.master.master is app.metrics_frame
         body_children = app._body_frame.pack_slaves()
         assert body_children.index(app.metrics_frame) < (
-            body_children.index(app.reset_button.master)
+            body_children.index(app.scheduled_click_separator)
         )
         assert int(canvas.cget("width")) == 150
         assert int(canvas.cget("height")) == 24

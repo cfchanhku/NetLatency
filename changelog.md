@@ -2,7 +2,17 @@
 
 All notable changes to this project are documented here. This project follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
-Version: 1.34.0
+Version: 1.35.0
+
+## [1.35.0] - 2026-12-08
+
+### Changed
+
+- Compact Part I into a two-row metric/control layout and move the Atomic
+  Clock directly below Host alongside the six-pip indicator.
+- Remove the duplicated live Atomic Clock from the Request Path right panel;
+  retain its UTC and UTC-minus-average readouts.
+- Update responsive layout regression tests and UI documentation.
 
 ## [1.34.0] - 2026-12-07
 
