@@ -2,7 +2,90 @@
 
 All notable changes to this project are documented here. This project follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
-Version: 1.35.0
+Version: 1.41.0
+
+## [1.41.0] - 2026-12-08
+
+### Changed
+
+- Rename the English app title to “Network Latency Monitor Plus” and the
+  Traditional Chinese title to “網絡延遲監測器 Plus”.
+- Match the scheduled HKO clock's font size and bold weight to the average
+  latency KPI value in the second Request Path panel.
+
+### Tests
+
+- `python -m pytest -q`: 383 passed, 2 skipped.
+
+## [1.40.0] - 2026-12-08
+
+### Changed
+
+- Show the scheduled HKO time in Request Path's existing `path_clock_result`
+  label in `HH:MM:SS.mmm`, sharing Part I's bold cyan-on-dark clock style.
+- Keep the scheduled clock blank until HKO time is available instead of
+  displaying pending/fallback text.
+- Apply the same cyan-on-dark clock styling to Part I.
+
+### Tests
+
+- `python -m pytest -q`: 383 passed, 2 skipped.
+
+## [1.39.0] - 2026-12-08
+
+### Changed
+
+- Rename Part II to “Schedule to click” in English and Traditional Chinese.
+- Show a flashing yellow cross indicator beside the pointer while a scheduled
+  click is pending or armed, and remove it on completion, cancellation, or
+  window close.
+
+### Tests
+
+- `python -m pytest -q`: 383 passed, 2 skipped.
+
+## [1.38.0] - 2026-12-08
+
+### Changed
+
+- Show the HKO Atomic Clock in Request Path's third panel while Schedule
+  start is active, using the Part I clock styles and `HH:MM:SS.mmm` format.
+- Keep the Request Path history panel fixed-width and let the average-latency
+  panel absorb horizontal resize space.
+
+### Tests
+
+- `python -m pytest -q`: 383 passed.
+
+## [1.37.0] - 2026-12-08
+
+### Changed
+
+- Keep Request Path history and average KPI side by side at every width;
+  word-wrap history entries in narrow layouts.
+- Restrict Preset Time edits to viable `HH:MM:SS.mmm` prefixes, show
+  localized inline validation feedback, and block arming until the complete
+  in-range format is entered.
+
+### Tests
+
+- `python -m pytest -q`: 381 passed, 1 skipped.
+
+## [1.36.0] - 2026-12-09
+
+### Changed
+
+- Split Request Path into probe-history, average-latency, and UTC readout
+  panels, with responsive stacking; Schedule start leaves the UTC panel blank.
+- Keep the Part I Atomic Clock caption and timestamp on one row, wrapping the
+  caption at narrow widths.
+- Replace the six hyphen indicators with centered 5 px circle pips using the
+  existing green and grey state colors.
+- Update layout, app-state, and pulse regression tests and UI documentation.
+
+### Tests
+
+- `python -m pytest -q`: 356 passed, 1 skipped.
 
 ## [1.35.0] - 2026-12-08
 

@@ -20,6 +20,8 @@ from area_picker import AreaPicker, enable_windows_per_monitor_dpi_awareness
 from autoclick import (
     RectangleArea,
     ScheduledClicker,
+    is_valid_preset_time_format,
+    is_valid_preset_time_prefix,
     move_and_click,
     parse_preset_time,
 )
@@ -55,6 +57,101 @@ KPI_CAPTION_COLOR = "#CBD5E1"
 KPI_UNIT_COLOR = "#94A3B8"
 KPI_FLOW_COLOR = "#7C8AA0"
 MAX_PROBE_HISTORY = 500
+
+
+class ScheduledCursorIndicator:
+    """Show a small flashing cross beside the pointer while scheduling."""
+
+    SIZE = 22
+    OFFSET = 24
+    POSITION_INTERVAL_MS = 40
+    FLASH_INTERVAL_MS = 500
+    BACKGROUND = "#FFD400"
+    FOREGROUND = "#202020"
+
+    def __init__(self, root: tk.Tk) -> None:
+        self._root = root
+        self._window = tk.Toplevel(root)
+        self._window.wm_overrideredirect(True)
+        self._window.attributes("-topmost", True)
+        self._canvas = tk.Canvas(
+            self._window,
+            width=self.SIZE,
+            height=self.SIZE,
+            background=self.BACKGROUND,
+            borderwidth=0,
+            highlightthickness=1,
+            highlightbackground=self.FOREGROUND,
+            takefocus=False,
+        )
+        self._canvas.pack()
+        center = self.SIZE // 2
+        self._canvas.create_line(
+            center, 2, center, self.SIZE - 3,
+            fill=self.FOREGROUND,
+            width=2,
+        )
+        self._canvas.create_line(
+            2, center, self.SIZE - 3, center,
+            fill=self.FOREGROUND,
+            width=2,
+        )
+        self._window.withdraw()
+        self._active = False
+        self._visible = True
+        self._position_job: str | None = None
+        self._flash_job: str | None = None
+
+    def start(self) -> None:
+        if self._active:
+            return
+        self._active = True
+        self._visible = True
+        self._window.deiconify()
+        self._update_position()
+        self._flash_job = self._root.after(
+            self.FLASH_INTERVAL_MS,
+            self._toggle_visibility,
+        )
+
+    def _update_position(self) -> None:
+        if not self._active:
+            return
+        pointer_x, pointer_y = self._root.winfo_pointerxy()
+        self._window.geometry(
+            f"{self.SIZE}x{self.SIZE}+"
+            f"{pointer_x + self.OFFSET}+{pointer_y + self.OFFSET}"
+        )
+        self._position_job = self._root.after(
+            self.POSITION_INTERVAL_MS,
+            self._update_position,
+        )
+
+    def _toggle_visibility(self) -> None:
+        if not self._active:
+            return
+        self._visible = not self._visible
+        if self._visible:
+            self._window.deiconify()
+        else:
+            self._window.withdraw()
+        self._flash_job = self._root.after(
+            self.FLASH_INTERVAL_MS,
+            self._toggle_visibility,
+        )
+
+    def stop(self) -> None:
+        self._active = False
+        for job in (self._position_job, self._flash_job):
+            if job is not None:
+                self._root.after_cancel(job)
+        self._position_job = None
+        self._flash_job = None
+        self._window.withdraw()
+
+    def destroy(self) -> None:
+        self.stop()
+        self._window.destroy()
 
 
 def format_gateway_line(
@@ -191,17 +288,20 @@ class LatencyApp:
         clock_font = self._ui_font(10, "bold")
         style.configure(
             "ClockLabel.TLabel",
-            background="#f0f0f0",
-            foreground="#202020",
+            background=KPI_CARD_BACKGROUND,
+            foreground=KPI_CAPTION_COLOR,
             font=clock_font,
         )
         style.configure(
             "ClockValue.TLabel",
-            background="#f0f0f0",
+            background=KPI_CARD_BACKGROUND,
             font=clock_font,
-            foreground=PULSE_ON_COLOR,
+            foreground=KPI_VALUE_COLOR,
         )
-        style.configure("ClockPanel.TFrame", background="#f0f0f0")
+        style.configure(
+            "ClockPanel.TFrame",
+            background=KPI_CARD_BACKGROUND,
+        )
         for widget_class in ("TEntry", "TCombobox"):
             style.configure(
                 f"HostActive.{widget_class}",
@@ -280,7 +380,7 @@ class LatencyApp:
         self._main_scroll_tag = "LatencyMainWindowScroll"
         self._layout_initialized = False
         self._path_clock_stacked = False
-        self._part_i_clock_stacked = False
+        self._path_panel_layout_mode = 2
         self._part_i_pips_below_clock = False
         self._report_win: ReportWindow | None = None
 
@@ -315,6 +415,7 @@ class LatencyApp:
         self._hko_sync_thread: threading.Thread | None = None
         self._hko_clock_requested = False
         self._scheduled_time_var = tk.StringVar(value="")
+        self._scheduled_time_feedback_key = "scheduled_click_time_hint"
         self._scheduled_area_var = tk.StringVar(
             value=i18n.t("scheduled_click_no_area")
         )
@@ -325,6 +426,9 @@ class LatencyApp:
         self._scheduled_status_error: str | None = None
         self._scheduled_area: RectangleArea | None = None
         self._scheduled_clicker: ScheduledClicker | None = None
+        self._scheduled_cursor_indicator: (
+            ScheduledCursorIndicator | None
+        ) = None
         self._scheduled_click_generation = 0
         self._pending_scheduled_arm: (
             tuple[int, str, RectangleArea] | None
@@ -490,22 +594,15 @@ class LatencyApp:
         self.metrics_frame.pack(fill="x", pady=(0, 2))
         self.metrics_header_frame = ttk.Frame(self.metrics_frame)
         self.metrics_header_frame.pack(fill="x")
-        self._pip_font = tkfont.Font(
-            root=self.root,
-            family=self._ui_font_family(),
-            size=14,
-            weight="bold",
-        )
         pip_canvas_width = 150
         pip_canvas_height = 24
+        pip_diameter = 5
         pip_gap = 8
-        pip_width = self._pip_font.measure("-")
-        pip_group_width = pulse.PIP_COUNT * pip_width + (
+        pip_group_width = pulse.PIP_COUNT * pip_diameter + (
             pulse.PIP_COUNT - 1
         ) * pip_gap
-        pip_first_x = (pip_canvas_width - pip_group_width) / 2 + (
-            pip_width / 2
-        )
+        pip_first_x = (pip_canvas_width - pip_group_width) / 2
+        pip_y = (pip_canvas_height - pip_diameter) / 2
         self._pips_canvas = tk.Canvas(
             self.metrics_header_frame,
             width=pip_canvas_width,
@@ -516,15 +613,20 @@ class LatencyApp:
         )
         self._pips_canvas.pack(side="right")
         for index in range(pulse.PIP_COUNT):
-            self._pips_canvas.create_text(
-                pip_first_x + index * (pip_width + pip_gap),
-                pip_canvas_height / 2,
-                text="-",
+            pip_x = pip_first_x + index * (pip_diameter + pip_gap)
+            self._pips_canvas.create_oval(
+                pip_x,
+                pip_y,
+                pip_x + pip_diameter,
+                pip_y + pip_diameter,
                 fill=PIP_DEFAULT_COLOR,
-                font=self._pip_font,
+                outline=PIP_DEFAULT_COLOR,
                 tags=(f"pip{index}",),
             )
-        time_panel = ttk.Frame(self.metrics_header_frame)
+        time_panel = ttk.Frame(
+            self.metrics_header_frame,
+            style="ClockPanel.TFrame",
+        )
         time_panel.pack(side="left")
         self.time_prefix_label = ttk.Label(
             time_panel, text="", style="ClockLabel.TLabel"
@@ -600,13 +702,27 @@ class LatencyApp:
         self.scheduled_click_time_label.grid(
             row=0, column=0, sticky="w", padx=(0, 6)
         )
+        validate_time_command = (
+            self.root.register(self._validate_scheduled_time_edit),
+            "%P",
+            "%d",
+        )
+        reject_time_command = (
+            self.root.register(self._reject_scheduled_time_edit),
+        )
         self.scheduled_click_time_entry = ttk.Entry(
             self.scheduled_click_frame,
             textvariable=self._scheduled_time_var,
             width=14,
+            validate="key",
+            validatecommand=validate_time_command,
+            invalidcommand=reject_time_command,
         )
         self.scheduled_click_time_entry.grid(
             row=0, column=1, sticky="ew"
+        )
+        self.scheduled_click_time_entry.bind(
+            "<KeyRelease>", self._on_scheduled_time_key_release
         )
         self.scheduled_click_time_hint = ttk.Label(
             self.scheduled_click_frame,
@@ -678,8 +794,9 @@ class LatencyApp:
         self.path_probe_title.grid(row=0, column=0, sticky="ew", pady=(2, 0))
         self.path_body = ttk.Frame(self.path_frame)
         self.path_body.grid(row=1, column=0, sticky="ew")
-        self.path_body.columnconfigure(0, minsize=304, weight=1)
-        self.path_body.columnconfigure(1, minsize=360, weight=0)
+        self.path_body.columnconfigure(0, minsize=304, weight=0)
+        self.path_body.columnconfigure(1, minsize=240, weight=1)
+        self.path_body.columnconfigure(2, minsize=320, weight=0)
         self.path_body.rowconfigure(0, weight=1)
         self.path_left = ttk.Frame(self.path_body)
         self.path_left.grid(row=0, column=0, sticky="nsew")
@@ -692,7 +809,7 @@ class LatencyApp:
             path_probe_frame,
             height=5,
             width=1,
-            wrap="none",
+            wrap="word",
             font=self._ui_font(9),
             background=PATH_PROBE_BACKGROUND,
             foreground=PATH_PROBE_FOREGROUND,
@@ -715,14 +832,14 @@ class LatencyApp:
             yscrollcommand=self.path_probe_scrollbar.set
         )
         self.path_average_card = ttk.Frame(
-            self.path_left,
+            self.path_body,
             style="KpiCard.TFrame",
         )
         self.path_average_card.grid(
-            row=1,
-            column=0,
+            row=0,
+            column=1,
             sticky="ew",
-            pady=(4, 2),
+            padx=(8, 0),
         )
         self.path_average_card.columnconfigure(1, weight=1)
         self._path_average_accent = tk.Frame(
@@ -800,7 +917,7 @@ class LatencyApp:
         )
         self.path_clock_card.grid(
             row=0,
-            column=1,
+            column=2,
             sticky="nsew",
             padx=(8, 0),
         )
@@ -813,7 +930,7 @@ class LatencyApp:
             wraplength=440,
         )
         self.path_clock_expression.grid(
-            row=0, column=0, sticky="ew"
+            row=1, column=0, sticky="ew"
         )
         self.path_clock_result = ttk.Label(
             self.path_clock_card,
@@ -822,7 +939,7 @@ class LatencyApp:
             style="KpiValue.TLabel",
             wraplength=440,
         )
-        self.path_clock_result.grid(row=1, column=0, sticky="ew")
+        self.path_clock_result.grid(row=2, column=0, sticky="ew")
 
         self.lan_frame = ttk.LabelFrame(
             content,
@@ -933,23 +1050,9 @@ class LatencyApp:
     def _update_wraplengths(self, viewport_width: int) -> bool:
         if viewport_width < 100:
             return False
-        part_i_clock_stacked = viewport_width < 760
         part_i_pips_below_clock = viewport_width < 560
-        if (
-            part_i_clock_stacked != self._part_i_clock_stacked
-            or part_i_pips_below_clock != self._part_i_pips_below_clock
-        ):
-            self._part_i_clock_stacked = part_i_clock_stacked
+        if part_i_pips_below_clock != self._part_i_pips_below_clock:
             self._part_i_pips_below_clock = part_i_pips_below_clock
-            label_side = "top" if part_i_clock_stacked else "left"
-            for label in (self.time_prefix_label, self.time_value_label):
-                label.pack_configure(
-                    side=label_side,
-                    anchor="w",
-                    padx=0 if label is self.time_prefix_label else (
-                        0 if part_i_clock_stacked else (4, 0)
-                    ),
-                )
             self.time_prefix_label.master.pack_configure(
                 side="top" if part_i_pips_below_clock else "left",
                 anchor="w",
@@ -958,21 +1061,53 @@ class LatencyApp:
                 side="bottom" if part_i_pips_below_clock else "right",
                 anchor="w" if part_i_pips_below_clock else "e",
             )
-        stacked = viewport_width < 760
+        layout_mode = (
+            2 if viewport_width >= 900 else 1 if viewport_width >= 760 else 0
+        )
         if (
             self._layout_initialized
             and self.root.winfo_ismapped()
-            and stacked != self._path_clock_stacked
+            and layout_mode != self._path_panel_layout_mode
         ):
-            self._path_clock_stacked = stacked
-            if stacked:
-                self.path_body.columnconfigure(0, minsize=0)
-                self.path_body.columnconfigure(1, minsize=0)
+            self._path_panel_layout_mode = layout_mode
+            self._path_clock_stacked = layout_mode != 2
+            if layout_mode == 2:
+                self.path_body.columnconfigure(0, minsize=304, weight=0)
+                self.path_body.columnconfigure(1, minsize=240, weight=1)
+                self.path_body.columnconfigure(2, minsize=320, weight=0)
                 self.path_left.grid_configure(
+                    row=0, column=0, columnspan=1, sticky="nsew"
+                )
+                self.path_average_card.grid_configure(
                     row=0,
-                    column=0,
-                    columnspan=2,
-                    sticky="ew",
+                    column=1,
+                    columnspan=1,
+                    sticky="nsew",
+                    padx=(8, 0),
+                    pady=0,
+                )
+                self.path_clock_card.grid_configure(
+                    row=0,
+                    column=2,
+                    columnspan=1,
+                    sticky="nsew",
+                    padx=(8, 0),
+                    pady=0,
+                )
+            elif layout_mode == 1:
+                self.path_body.columnconfigure(0, minsize=304, weight=0)
+                self.path_body.columnconfigure(1, minsize=240, weight=1)
+                self.path_body.columnconfigure(2, minsize=0, weight=0)
+                self.path_left.grid_configure(
+                    row=0, column=0, columnspan=1, sticky="nsew"
+                )
+                self.path_average_card.grid_configure(
+                    row=0,
+                    column=1,
+                    columnspan=1,
+                    sticky="nsew",
+                    padx=(8, 0),
+                    pady=0,
                 )
                 self.path_clock_card.grid_configure(
                     row=1,
@@ -983,21 +1118,30 @@ class LatencyApp:
                     pady=(6, 0),
                 )
             else:
-                self.path_body.columnconfigure(0, minsize=304)
-                self.path_body.columnconfigure(1, minsize=360)
+                self.path_body.columnconfigure(0, minsize=304, weight=0)
+                self.path_body.columnconfigure(1, minsize=0, weight=1)
+                self.path_body.columnconfigure(2, minsize=0, weight=0)
                 self.path_left.grid_configure(
                     row=0,
                     column=0,
                     columnspan=1,
                     sticky="nsew",
                 )
-                self.path_clock_card.grid_configure(
+                self.path_average_card.grid_configure(
                     row=0,
                     column=1,
                     columnspan=1,
                     sticky="nsew",
                     padx=(8, 0),
                     pady=0,
+                )
+                self.path_clock_card.grid_configure(
+                    row=1,
+                    column=0,
+                    columnspan=2,
+                    sticky="ew",
+                    padx=0,
+                    pady=(6, 0),
                 )
             return True
         width = max(1, viewport_width - 12)
@@ -1013,6 +1157,7 @@ class LatencyApp:
             self.gateway_rtt_line_label,
             self.time_prefix_label,
             self.time_value_label,
+            self.scheduled_click_time_hint,
             self.scheduled_click_area_label,
             self.scheduled_click_status_label,
             self.verdict_label,
@@ -1025,6 +1170,22 @@ class LatencyApp:
             )
             if int(widget.cget("wraplength") or 0) != wraplength:
                 widget.configure(wraplength=wraplength)
+        if viewport_width < 760:
+            clock_width = width - (
+                0
+                if self._part_i_pips_below_clock
+                else self._pips_canvas.winfo_reqwidth()
+            )
+            clock_prefix_wrap = max(
+                1,
+                clock_width - self.time_value_label.winfo_reqwidth() - 4,
+            )
+            if int(self.time_prefix_label.cget("wraplength") or 0) != (
+                clock_prefix_wrap
+            ):
+                self.time_prefix_label.configure(
+                    wraplength=clock_prefix_wrap
+                )
         path_width = self.path_frame.winfo_width()
         if path_width >= 100:
             path_wrap = max(1, path_width - 12)
@@ -1033,9 +1194,9 @@ class LatencyApp:
             ):
                 self.path_probe_title.configure(wraplength=path_wrap)
 
-        left_width = self.path_left.winfo_width()
-        if left_width >= 100:
-            card_wrap = max(1, left_width - 24)
+        average_width = self.path_average_card.winfo_width()
+        if average_width >= 100:
+            card_wrap = max(1, average_width - 24)
             for label in (
                 self.path_average_caption,
                 self.path_average_flow,
@@ -1236,7 +1397,8 @@ class LatencyApp:
         style.configure(
             "ClockValue.TLabel",
             font=clock_font,
-            foreground=PULSE_ON_COLOR,
+            background=KPI_CARD_BACKGROUND,
+            foreground=KPI_VALUE_COLOR,
         )
         style.configure(
             "Small.TButton", font=self._ui_font(9), padding=(6, 2)
@@ -1364,9 +1526,7 @@ class LatencyApp:
             self.scheduled_click_time_label.configure(
                 text=i18n.t("scheduled_click_preset_time")
             )
-            self.scheduled_click_time_hint.configure(
-                text=i18n.t("scheduled_click_time_hint")
-            )
+            self._update_scheduled_time_feedback()
             self._refresh_scheduled_area_button()
             self._refresh_scheduled_arm_button()
             self.scheduled_click_test_button.configure(
@@ -1486,11 +1646,58 @@ class LatencyApp:
         button = getattr(self, "scheduled_click_arm_button", None)
         if button is None:
             return
-        key = "stop_button" if self._scheduled_click_active() else (
-            "scheduled_click_arm"
-        )
+        active = self._scheduled_click_active()
+        key = "stop_button" if active else "scheduled_click_arm"
         button.configure(text=i18n.t(key))
+        time_entry = getattr(self, "scheduled_click_time_entry", None)
+        if time_entry is not None:
+            time_entry.configure(
+                state="disabled" if active else "normal"
+            )
         self._refresh_scheduled_test_button()
+
+    def _validate_scheduled_time_edit(
+        self, proposed_value: str, action: str
+    ) -> bool:
+        if action == "0":
+            return True
+        return is_valid_preset_time_prefix(proposed_value)
+
+    def _reject_scheduled_time_edit(self) -> None:
+        self._set_scheduled_time_feedback("scheduled_click_time_invalid")
+
+    def _on_scheduled_time_key_release(
+        self, _event: tk.Event | None = None
+    ) -> None:
+        self._update_scheduled_time_feedback()
+
+    def _update_scheduled_time_feedback(self) -> None:
+        value = self._scheduled_time_var.get()
+        if not value:
+            key = "scheduled_click_time_hint"
+        elif is_valid_preset_time_format(value):
+            key = "scheduled_click_time_valid"
+        elif is_valid_preset_time_prefix(value):
+            key = "scheduled_click_time_incomplete"
+        else:
+            key = "scheduled_click_time_invalid"
+        self._set_scheduled_time_feedback(key)
+
+    def _set_scheduled_time_feedback(self, key: str) -> None:
+        self._scheduled_time_feedback_key = key
+        label = getattr(self, "scheduled_click_time_hint", None)
+        if label is None:
+            return
+        colors = {
+            "scheduled_click_time_hint": "#666666",
+            "scheduled_click_time_incomplete": "#9A6700",
+            "scheduled_click_time_invalid": "#B00020",
+            "scheduled_click_time_valid": "#008000",
+        }
+        label.configure(
+            text=i18n.t(key),
+            foreground=colors[key],
+        )
 
     def _toggle_scheduled_click(self) -> None:
         if self._scheduled_click_active():
@@ -1500,11 +1707,15 @@ class LatencyApp:
                 self.root.after_cancel(self._hko_tick_job)
                 self._hko_tick_job = None
             self._set_scheduled_click_status("scheduled_click_idle")
+            self._path_clock_readout_enabled = self._running.is_set()
+            self._refresh_path_clock_panel()
             return
 
-        self._path_clock_readout_enabled = self._running.is_set()
-        self._path_clock_expression_var.set("")
-        self._path_clock_result_var.set("")
+        if not is_valid_preset_time_format(
+            self._scheduled_time_var.get()
+        ):
+            self._arm_scheduled_click()
+            return
         self._arm_scheduled_click()
 
     def _test_scheduled_click(self) -> None:
@@ -1567,19 +1778,41 @@ class LatencyApp:
         self._hko_sync_thread.start()
 
     def _arm_scheduled_click(self) -> None:
+        preset = self._scheduled_time_var.get()
+        if not is_valid_preset_time_format(preset):
+            if not preset or is_valid_preset_time_prefix(preset):
+                self._set_scheduled_time_feedback(
+                    "scheduled_click_time_incomplete"
+                )
+            else:
+                self._set_scheduled_time_feedback(
+                    "scheduled_click_time_invalid"
+                )
+            return
+
         self._cancel_scheduled_click(update_status=False)
         area = self._scheduled_area
         if area is None:
             self._set_scheduled_click_status("scheduled_click_no_area")
             return
 
+        try:
+            self._start_scheduled_cursor_indicator()
+        except tk.TclError as error:
+            self._stop_scheduled_cursor_indicator()
+            self._set_scheduled_click_status(
+                "scheduled_click_error", str(error)
+            )
+            return
+
+        self._path_clock_readout_enabled = False
         self._hko_clock_requested = True
+        self._refresh_path_clock_panel()
         self._refresh_scheduled_arm_button()
         if self._hko_tick_job is None:
             self._tick_hko_clock()
 
         generation = self._scheduled_click_generation
-        preset = self._scheduled_time_var.get()
         if self._hko_offset is None:
             self._pending_scheduled_arm = (generation, preset, area)
             self._set_scheduled_click_status("scheduled_click_syncing")
@@ -1602,12 +1835,25 @@ class LatencyApp:
                 "scheduled_click_hko_not_synced"
             )
             return
+        if not is_valid_preset_time_format(preset):
+            self._pending_scheduled_arm = None
+            self._hko_clock_requested = False
+            self._stop_scheduled_cursor_indicator()
+            if not self._running.is_set() and self._hko_tick_job is not None:
+                self.root.after_cancel(self._hko_tick_job)
+                self._hko_tick_job = None
+            self._update_scheduled_time_feedback()
+            self._set_scheduled_click_status(
+                "scheduled_click_invalid_time"
+            )
+            return
         try:
             target_dt = parse_preset_time(
                 preset,
                 monitor.hko_now(offset),
             )
         except ValueError:
+            self._stop_scheduled_cursor_indicator()
             self._set_scheduled_click_status(
                 "scheduled_click_invalid_time"
             )
@@ -1634,6 +1880,7 @@ class LatencyApp:
             clicker.arm(target_dt, area)
         except Exception as error:
             self._scheduled_clicker = None
+            self._stop_scheduled_cursor_indicator()
             self._set_scheduled_click_status(
                 "scheduled_click_error", str(error)
             )
@@ -1641,6 +1888,7 @@ class LatencyApp:
         self._set_scheduled_click_status("scheduled_click_armed")
 
     def _cancel_scheduled_click(self, update_status: bool = True) -> None:
+        self._stop_scheduled_cursor_indicator()
         clicker = getattr(self, "_scheduled_clicker", None)
         self._scheduled_clicker = None
         self._pending_scheduled_arm = None
@@ -1652,6 +1900,24 @@ class LatencyApp:
         self._refresh_scheduled_arm_button()
         if update_status:
             self._set_scheduled_click_status("scheduled_click_idle")
+
+    def _start_scheduled_cursor_indicator(self) -> None:
+        indicator = getattr(self, "_scheduled_cursor_indicator", None)
+        if indicator is None:
+            indicator = ScheduledCursorIndicator(self.root)
+            self._scheduled_cursor_indicator = indicator
+        indicator.start()
+
+    def _stop_scheduled_cursor_indicator(self) -> None:
+        indicator = getattr(self, "_scheduled_cursor_indicator", None)
+        if indicator is not None:
+            indicator.stop()
+
+    def _destroy_scheduled_cursor_indicator(self) -> None:
+        indicator = getattr(self, "_scheduled_cursor_indicator", None)
+        if indicator is not None:
+            indicator.destroy()
+            self._scheduled_cursor_indicator = None
 
     def _focus_host_entry(self, _event: object = None) -> None:
         self._host_entry.focus_set()
@@ -1869,6 +2135,35 @@ class LatencyApp:
         return datetime.now(timezone.utc)
 
     def _refresh_path_clock_panel(self) -> None:
+        if self._hko_clock_requested:
+            current_value = self._time_value_var.get()
+            _, separator, hko_time = current_value.partition(" ")
+            clock_value = (
+                hko_time
+                if self._hko_offset is not None
+                and separator
+                and len(hko_time) == 12
+                else ""
+            )
+            expression = getattr(self, "path_clock_expression", None)
+            result = getattr(self, "path_clock_result", None)
+            if expression is not None:
+                expression.grid_remove()
+            if result is not None:
+                result.configure(style="KpiValue.TLabel")
+                result.grid()
+            self._path_clock_expression_var.set("")
+            self._path_clock_result_var.set(clock_value)
+            return
+
+        expression = getattr(self, "path_clock_expression", None)
+        result = getattr(self, "path_clock_result", None)
+        if expression is not None:
+            expression.grid()
+        if result is not None:
+            result.configure(style="KpiValue.TLabel")
+            result.grid()
+
         if not self._path_clock_readout_enabled:
             self._path_clock_expression_var.set("")
             self._path_clock_result_var.set("")
@@ -3469,12 +3764,14 @@ class LatencyApp:
         if result_type == "scheduled_click_triggered":
             if result.get("generation") == self._scheduled_click_generation:
                 self._scheduled_clicker = None
+                self._stop_scheduled_cursor_indicator()
                 self._set_scheduled_click_status(
                     "scheduled_click_triggered"
                 )
         elif result_type == "scheduled_click_error":
             if result.get("generation") == self._scheduled_click_generation:
                 self._scheduled_clicker = None
+                self._stop_scheduled_cursor_indicator()
                 error = result.get("error")
                 self._set_scheduled_click_status(
                     "scheduled_click_error",
@@ -3883,6 +4180,7 @@ class LatencyApp:
             except tk.TclError:
                 self._area_picker = None
         self._cancel_scheduled_click(update_status=False)
+        self._destroy_scheduled_cursor_indicator()
         self._hko_clock_requested = False
         self._close_empty_host_dialog(focus_host=False)
         self._set_host_active(False)

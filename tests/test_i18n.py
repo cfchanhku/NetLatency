@@ -62,10 +62,10 @@ def test_scheduled_click_translations_exist_in_both_languages():
         assert all(translations[key] for key in required_keys)
 
     assert i18n.TRANSLATIONS["en"]["scheduled_click_title"] == (
-        "Part II - Scheduled Click"
+        "Part II - Schedule to click"
     )
     assert i18n.TRANSLATIONS["zh_HK"]["scheduled_click_title"] == (
-        "第二部分 - 定時點擊"
+        "第二部分 - 排程點擊"
     )
     assert i18n.TRANSLATIONS["en"]["scheduled_click_arm"] == (
         "Schedule start"
@@ -511,11 +511,10 @@ def test_help_bodies_are_substantive():
 
 def test_language_switch_returns_localized_app_title():
     i18n.set_language("en")
-    assert i18n.t("app_title") == "Network Latency Monitor"
+    assert i18n.t("app_title") == "Network Latency Monitor Plus"
 
     i18n.set_language("zh_HK")
-    assert i18n.t("app_title")
-    assert i18n.t("app_title") != "Network Latency Monitor"
+    assert i18n.t("app_title") == "網絡延遲監測器 Plus"
 
 
 def test_unknown_language_falls_back_to_english():

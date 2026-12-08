@@ -119,6 +119,22 @@ class FakeText(FakeWidget):
         self.seen = index
 
 
+class FakeCursorIndicator:
+    def __init__(self):
+        self.active = False
+        self.destroyed = False
+
+    def start(self):
+        self.active = True
+
+    def stop(self):
+        self.active = False
+
+    def destroy(self):
+        self.stop()
+        self.destroyed = True
+
+
 class FakeEntry(FakeWidget):
     def __init__(self, variable):
         self.variable = variable
@@ -254,15 +270,19 @@ def _make_app():
     app._path_clock_expression_var = FakeVar("")
     app._path_clock_result_var = FakeVar("")
     app._scheduled_time_var = FakeVar("")
+    app._scheduled_time_feedback_key = "scheduled_click_time_hint"
     app._scheduled_area = None
     app._scheduled_area_var = FakeVar("")
     app._scheduled_status_var = FakeVar("")
     app._scheduled_status_key = "scheduled_click_idle"
     app._scheduled_status_error = None
     app._scheduled_clicker = None
+    app._scheduled_cursor_indicator = FakeCursorIndicator()
     app._scheduled_click_generation = 0
     app._area_picker = None
     app.scheduled_click_area_button = FakeWidget()
+    app.scheduled_click_time_hint = FakeWidget()
+    app.scheduled_click_time_entry = FakeWidget()
     app.scheduled_click_arm_button = FakeWidget()
     app.scheduled_click_test_button = FakeWidget()
     app.path_frame = FakeWidget()
@@ -781,10 +801,12 @@ def test_closing_cancels_scheduled_clicker():
     app = _make_app()
     clicker = Mock()
     app._scheduled_clicker = clicker
+    indicator = app._scheduled_cursor_indicator
 
     app._on_close()
 
     clicker.cancel.assert_called_once_with()
+    assert indicator.destroyed
 
 
 def test_main_section_labels_are_localized_in_both_languages(monkeypatch):
@@ -793,7 +815,7 @@ def test_main_section_labels_are_localized_in_both_languages(monkeypatch):
         "Part I - Network Latency Test"
     )
     assert app_module.i18n.t("scheduled_click_title") == (
-        "Part II - Scheduled Click"
+        "Part II - Schedule to click"
     )
     assert app_module.i18n.t("scheduled_click_arm") == "Schedule start"
 
@@ -802,7 +824,7 @@ def test_main_section_labels_are_localized_in_both_languages(monkeypatch):
         "第一部分 - 網絡延遲測試"
     )
     assert app_module.i18n.t("scheduled_click_title") == (
-        "第二部分 - 定時點擊"
+        "第二部分 - 排程點擊"
     )
     assert app_module.i18n.t("scheduled_click_arm") == "排程開始"
 
@@ -851,6 +873,7 @@ def test_scheduled_click_uses_hko_offset_and_updates_trigger_status(
     app._arm_scheduled_click()
 
     clicker = created[0]
+    assert app._scheduled_cursor_indicator.active
     assert clicker.offset == 15.0
     assert clicker.target_dt == reference.replace(
         second=1, microsecond=250000
@@ -861,6 +884,7 @@ def test_scheduled_click_uses_hko_offset_and_updates_trigger_status(
     clicker.on_error(PermissionError("pointer access denied"))
     app._apply_result(app._results.get_nowait())
     assert app._scheduled_status_key == "scheduled_click_error"
+    assert not app._scheduled_cursor_indicator.active
     assert app._scheduled_status_var.get() == (
         "Click failed: pointer access denied"
     )
@@ -871,6 +895,47 @@ def test_scheduled_click_uses_hko_offset_and_updates_trigger_status(
 
     assert app._scheduled_status_key == "scheduled_click_triggered"
     assert app._scheduled_clicker is None
+
+
+def test_scheduled_cursor_indicator_stops_after_click_completes(monkeypatch):
+    app = _make_app()
+    app._scheduled_area = app_module.RectangleArea(1, 2, 11, 12)
+    app._scheduled_time_var = FakeVar("12:00:01.250")
+    app._hko_offset = 15.0
+    app._hko_tick_job = "already-ticking"
+    reference = datetime(
+        2026,
+        12,
+        7,
+        12,
+        0,
+        tzinfo=timezone(timedelta(hours=8)),
+    )
+    monkeypatch.setattr(
+        app_module.monitor,
+        "hko_now",
+        lambda _offset: reference,
+    )
+
+    class FakeClicker:
+        def __init__(self, _offset, on_triggered, on_error):
+            self.on_triggered = on_triggered
+            self.on_error = on_error
+
+        def arm(self, _target_dt, _area):
+            pass
+
+        def cancel(self):
+            pass
+
+    monkeypatch.setattr(app_module, "ScheduledClicker", FakeClicker)
+    app._arm_scheduled_click()
+    assert app._scheduled_cursor_indicator.active
+
+    app._scheduled_clicker.on_triggered()
+    app._apply_result(app._results.get_nowait())
+
+    assert not app._scheduled_cursor_indicator.active
 
 
 def test_schedule_start_stop_toggle_cancels_pending_sync_and_freezes_clock(
@@ -886,8 +951,10 @@ def test_schedule_start_stop_toggle_cancels_pending_sync_and_freezes_clock(
     app._toggle_scheduled_click()
 
     assert app._hko_clock_requested is True
+    assert app._scheduled_cursor_indicator.active
     assert app._pending_scheduled_arm is not None
     assert app.scheduled_click_arm_button.options["text"] == "Stop"
+    assert app.scheduled_click_time_entry.options["state"] == "disabled"
     assert app._scheduled_status_key == "scheduled_click_syncing"
     tick_job = app._hko_tick_job
     assert tick_job is not None
@@ -896,6 +963,7 @@ def test_schedule_start_stop_toggle_cancels_pending_sync_and_freezes_clock(
     app._toggle_scheduled_click()
 
     assert app._hko_clock_requested is False
+    assert not app._scheduled_cursor_indicator.active
     assert app._pending_scheduled_arm is None
     assert app._scheduled_clicker is None
     assert app._hko_tick_job is None
@@ -913,6 +981,7 @@ def test_schedule_start_stop_toggle_cancels_pending_sync_and_freezes_clock(
     assert app.scheduled_click_arm_button.options["text"] == (
         "Schedule start"
     )
+    assert app.scheduled_click_time_entry.options["state"] == "normal"
     assert app._scheduled_status_key == "scheduled_click_idle"
 
 
@@ -958,6 +1027,7 @@ def test_schedule_start_toggle_retranslates_to_stop_and_back(monkeypatch):
 
 def test_schedule_start_clears_previous_part_i_utc_readout(monkeypatch):
     app = _make_app()
+    app._running.set()
     app._hko_offset = None
     app._scheduled_area = app_module.RectangleArea(10, 20, 30, 40)
     app._scheduled_time_var = FakeVar("12:00:01.250")
@@ -973,10 +1043,64 @@ def test_schedule_start_clears_previous_part_i_utc_readout(monkeypatch):
     assert app._path_clock_readout_enabled is False
     assert app._path_clock_expression_var.get() == ""
     assert app._path_clock_result_var.get() == ""
-    app._path_clock_readout_enabled = True
+
+    app._toggle_scheduled_click()
     app._refresh_path_clock_panel()
+    assert app._path_clock_readout_enabled is True
     assert app._path_clock_expression_var.get() != ""
     assert app._path_clock_result_var.get() != ""
+
+
+def test_scheduled_start_shows_hko_clock_in_millisecond_format():
+    app = _make_app()
+    app._hko_clock_requested = True
+    app._hko_offset = 100.0
+    app._time_value_var.set("2026-12-04 08:15:30.500")
+
+    app._refresh_path_clock_panel()
+
+    assert app._path_clock_result_var.get() == "08:15:30.500"
+    assert app._path_clock_expression_var.get() == ""
+
+
+def test_scheduled_time_validation_and_incomplete_feedback():
+    app = _make_app()
+
+    assert app._validate_scheduled_time_edit("12:30:01.250", "1")
+    assert app._validate_scheduled_time_edit("12:3", "1")
+    assert app._validate_scheduled_time_edit("12:30", "0")
+    assert not app._validate_scheduled_time_edit("12:60", "1")
+    assert not app._validate_scheduled_time_edit("12x", "1")
+
+    app._scheduled_time_var.set("12:3")
+    app._update_scheduled_time_feedback()
+    assert (
+        app._scheduled_time_feedback_key
+        == "scheduled_click_time_incomplete"
+    )
+    assert app.scheduled_click_time_hint.options["text"] == (
+        app_module.i18n.t("scheduled_click_time_incomplete")
+    )
+
+    app._scheduled_time_var.set("12:60")
+    app._update_scheduled_time_feedback()
+    assert app._scheduled_time_feedback_key == "scheduled_click_time_invalid"
+
+
+def test_scheduled_click_cannot_arm_with_incomplete_preset_time():
+    app = _make_app()
+    app._scheduled_area = app_module.RectangleArea(10, 20, 30, 40)
+    app._scheduled_time_var.set("12:30")
+
+    app._toggle_scheduled_click()
+
+    assert app._hko_clock_requested is False
+    assert app._pending_scheduled_arm is None
+    assert app._scheduled_clicker is None
+    assert app._path_clock_readout_enabled is True
+    assert app._scheduled_time_feedback_key == (
+        "scheduled_click_time_incomplete"
+    )
 
 
 def test_scheduled_click_test_button_clicks_center_and_reports_errors(
@@ -1690,6 +1814,10 @@ def test_path_clock_panel_uses_utc_and_localizes_average(monkeypatch):
             app._refresh_hko_clock_display()
             app._refresh_path_clock_panel()
             app.root.update()
+            assert app.root.title() == app_module.i18n.t("app_title")
+            assert app.title_label.cget("text") == app_module.i18n.t(
+                "app_title"
+            )
             average = app_module.i18n.t("path_probe_ms_value").format(
                 value="12.4"
             )
@@ -1891,35 +2019,56 @@ def test_part_i_uses_two_rows_below_host_for_metrics_controls_and_clock():
             assert app.path_body.master is app.path_frame
             assert app.path_body.grid_info()["row"] == 1
             assert app.path_left.master is app.path_body
+            assert app.path_average_card.master is app.path_body
             assert app.path_clock_card.master is app.path_body
-            assert int(app.path_probe_title.grid_info()["row"]) == 0
-            assert app.path_probe_text.master.master is app.path_left
-            assert int(app.path_probe_text.master.grid_info()["row"]) == 0
-            assert int(app.path_average_card.grid_info()["row"]) == 1
-            assert app.path_average_card.master is app.path_left
-            if app._path_clock_stacked:
-                assert app._body_canvas.winfo_width() < 760
-                assert app.path_clock_card.grid_info()["row"] == 1
-                assert app.path_clock_card.grid_info()["columnspan"] == 2
-            else:
-                assert app._body_canvas.winfo_width() >= 760
-                assert app.path_clock_card.grid_info()["row"] == 0
-                assert app.path_clock_card.grid_info()["column"] == 1
+            assert app.path_body.winfo_children() == [
+                app.path_left,
+                app.path_average_card,
+                app.path_clock_card,
+            ]
             assert app.path_clock_card.winfo_children() == [
                 app.path_clock_expression,
                 app.path_clock_result,
             ]
+            assert app.path_body.grid_columnconfigure(0)["weight"] == 0
+            assert app.path_body.grid_columnconfigure(1)["weight"] == 1
+            assert int(app.path_probe_title.grid_info()["row"]) == 0
+            assert app.path_probe_text.master.master is app.path_left
+            assert int(app.path_probe_text.master.grid_info()["row"]) == 0
+            assert app.path_left.grid_info()["row"] == 0
+            assert app.path_average_card.grid_info()["row"] == 0
+            if app._path_panel_layout_mode == 0:
+                assert app.path_left.grid_info()["row"] == 0
+                assert app.path_left.grid_info()["column"] == 0
+                assert app.path_left.grid_info()["columnspan"] == 1
+                assert app.path_average_card.grid_info()["row"] == 0
+                assert app.path_average_card.grid_info()["column"] == 1
+                assert app.path_average_card.grid_info()["columnspan"] == 1
+                assert app.path_clock_card.grid_info()["row"] == 1
+                assert app.path_clock_card.grid_info()["columnspan"] == 2
+            elif app._path_panel_layout_mode == 1:
+                assert app.path_left.grid_info()["row"] == 0
+                assert app.path_left.grid_info()["column"] == 0
+                assert app.path_average_card.grid_info()["row"] == 0
+                assert app.path_average_card.grid_info()["column"] == 1
+                assert 760 <= app._body_canvas.winfo_width() < 900
+                assert app.path_clock_card.grid_info()["row"] == 1
+                assert app.path_clock_card.grid_info()["columnspan"] == 2
+            else:
+                assert app._body_canvas.winfo_width() >= 900
+                assert app.path_average_card.grid_info()["row"] == 0
+                assert app.path_average_card.grid_info()["column"] == 1
+                assert app.path_clock_card.grid_info()["row"] == 0
+                assert app.path_clock_card.grid_info()["column"] == 2
             assert not hasattr(app, "path_clock_header")
-            assert not hasattr(app, "path_clock_prefix_label")
-            assert not hasattr(app, "path_clock_live_label")
             assert app.path_clock_expression.master is app.path_clock_card
             assert app.path_clock_result.master is app.path_clock_card
             assert app.path_clock_expression.winfo_ismapped()
             assert app.path_clock_result.winfo_ismapped()
-            if not app._path_clock_stacked:
+            if app._path_panel_layout_mode == 2:
                 assert app.path_clock_card.winfo_rootx() >= (
-                    app.path_left.winfo_rootx()
-                    + app.path_left.winfo_width()
+                    app.path_average_card.winfo_rootx()
+                    + app.path_average_card.winfo_width()
                 )
             assert app.path_probe_average.master is app.path_average_card
             assert app.path_average_caption.master is app.path_average_card
@@ -1932,6 +2081,43 @@ def test_part_i_uses_two_rows_below_host_for_metrics_controls_and_clock():
             assert app.path_clock_expression.cget("style") == (
                 "KpiValue.TLabel"
             )
+            assert app.path_clock_result.cget("style") == (
+                "KpiValue.TLabel"
+            )
+            app._hko_offset = 100.0
+            app._hko_clock_requested = True
+            app._time_value_var.set("2026-12-04 08:15:30.500")
+            app._refresh_path_clock_panel()
+            app.root.update()
+            assert app._path_clock_result_var.get() == "08:15:30.500"
+            assert app.path_clock_result.cget("style") == (
+                "KpiValue.TLabel"
+            )
+            assert app.path_clock_result.cget("style") == (
+                app.path_probe_average.cget("style")
+            )
+            clock_font = app_module.tkfont.Font(
+                root=app.root,
+                font=style.lookup(
+                    app.path_clock_result.cget("style"),
+                    "font",
+                ),
+            )
+            average_font = app_module.tkfont.Font(
+                root=app.root,
+                font=style.lookup(
+                    app.path_probe_average.cget("style"),
+                    "font",
+                ),
+            )
+            assert clock_font.actual("weight") == "bold"
+            assert clock_font.actual("size") == average_font.actual("size")
+            assert clock_font.actual("weight") == average_font.actual(
+                "weight"
+            )
+            app._hko_clock_requested = False
+            app._refresh_path_clock_panel()
+            app.root.update()
             assert app.path_clock_result.cget("style") == (
                 "KpiValue.TLabel"
             )
@@ -2009,7 +2195,7 @@ def test_part_i_uses_two_rows_below_host_for_metrics_controls_and_clock():
                     font.metrics("linespace") * minimum_lines - 2
                 )
             assert app.path_average_card.winfo_width() <= (
-                app.path_frame.winfo_width()
+                app.path_body.winfo_width()
             )
             assert total_font.measure(
                 app._path_probe_average_var.get()
@@ -2042,7 +2228,7 @@ def test_part_i_uses_two_rows_below_host_for_metrics_controls_and_clock():
             assert app.path_probe_text.winfo_ismapped()
             assert app.path_probe_scrollbar.winfo_ismapped()
             assert int(app.path_probe_text.cget("height")) == 5
-            assert app.path_probe_text.cget("wrap") == "none"
+            assert app.path_probe_text.cget("wrap") == "word"
             assert app.path_probe_text.cget("state") == "disabled"
             assert app.path_probe_text.yview()[0] > 0
             list_font = app_module.tkfont.Font(
@@ -2054,9 +2240,6 @@ def test_part_i_uses_two_rows_below_host_for_metrics_controls_and_clock():
             ).splitlines()
             assert rendered_lines
             assert max(list_font.measure(line) for line in rendered_lines) <= 430
-            assert max(list_font.measure(line) for line in rendered_lines) <= (
-                app.path_probe_text.winfo_width()
-            )
             assert app.chart_canvas.winfo_height() >= 120
 
         assert len(app._pips_canvas.find_all()) == 6
@@ -2162,6 +2345,22 @@ def test_part_i_uses_two_rows_below_host_for_metrics_controls_and_clock():
         assert tuple(
             variable.get() for variable in app._metric_vars.values()
         ) == original_values
+        for width, expected_mode in (
+            (500, 0),
+            (850, 1),
+            (1100, 2),
+            (500, 0),
+        ):
+            app.root.geometry(f"{width}x640")
+            app.root.update()
+            assert app._path_panel_layout_mode == expected_mode
+            assert app.path_left.grid_info()["row"] == 0
+            assert app.path_average_card.grid_info()["row"] == 0
+            assert app.path_left.grid_info()["column"] == 0
+            assert app.path_average_card.grid_info()["column"] == 1
+            assert app.path_average_card.winfo_rootx() >= (
+                app.path_left.winfo_rootx() + app.path_left.winfo_width()
+            )
     finally:
         app._close_help()
         app._on_close()

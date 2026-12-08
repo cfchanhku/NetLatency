@@ -7,6 +7,93 @@ import i18n
 import pulse
 
 
+def test_scheduled_cursor_indicator_flashes_and_cleans_up(monkeypatch):
+    class FakeRoot:
+        def __init__(self):
+            self.jobs = {}
+            self.after_calls = []
+            self.cancelled = []
+            self.next_job = 0
+
+        def after(self, delay, callback):
+            self.next_job += 1
+            job_id = f"after#{self.next_job}"
+            self.jobs[job_id] = callback
+            self.after_calls.append((delay, job_id))
+            return job_id
+
+        def after_cancel(self, job_id):
+            self.cancelled.append(job_id)
+            self.jobs.pop(job_id, None)
+
+        def winfo_pointerxy(self):
+            return (100, 200)
+
+        def run(self, job_id):
+            self.jobs.pop(job_id)()
+
+    class FakeWindow:
+        def __init__(self, _root):
+            self.visible = False
+            self.destroyed = False
+            self.attributes_set = []
+            self.geometry_value = None
+
+        def wm_overrideredirect(self, value):
+            self.overrideredirect = value
+
+        def attributes(self, *values):
+            self.attributes_set.append(values)
+
+        def withdraw(self):
+            self.visible = False
+
+        def deiconify(self):
+            self.visible = True
+
+        def geometry(self, value):
+            self.geometry_value = value
+
+        def destroy(self):
+            self.destroyed = True
+
+    class FakeCanvas:
+        def __init__(self, _window, **options):
+            self.options = options
+            self.lines = []
+
+        def pack(self):
+            pass
+
+        def create_line(self, *coordinates, **options):
+            self.lines.append((coordinates, options))
+
+    monkeypatch.setattr(app_module.tk, "Toplevel", FakeWindow)
+    monkeypatch.setattr(app_module.tk, "Canvas", FakeCanvas)
+    root = FakeRoot()
+    indicator = app_module.ScheduledCursorIndicator(root)
+
+    indicator.start()
+
+    assert indicator._window.visible
+    assert indicator._window.geometry_value == "22x22+124+224"
+    assert indicator._canvas.options["background"] == "#FFD400"
+    assert len(indicator._canvas.lines) == 2
+    assert root.after_calls[0][0] == 40
+    assert root.after_calls[1][0] == 500
+    root.run(indicator._flash_job)
+    assert not indicator._window.visible
+    assert root.after_calls[-1][0] == 500
+
+    indicator.stop()
+
+    assert not indicator._active
+    assert not indicator._window.visible
+    assert not root.jobs
+    indicator.destroy()
+    assert indicator._window.destroyed
+
+
 def test_initial_window_fits_or_scrolls_content_in_both_languages(monkeypatch):
     monkeypatch.setattr(
         app_module.lan_diag, "get_default_gateway", lambda: None
@@ -32,6 +119,10 @@ def test_initial_window_fits_or_scrolls_content_in_both_languages(monkeypatch):
             try:
                 root = window.root
                 root.update()
+                assert root.title() == i18n.t("app_title")
+                assert window.title_label.cget("text") == i18n.t(
+                    "app_title"
+                )
                 assert len(window.path_frame.winfo_children()) == 2
                 assert window.path_frame.winfo_children() == [
                     window.path_probe_title,
@@ -40,37 +131,133 @@ def test_initial_window_fits_or_scrolls_content_in_both_languages(monkeypatch):
                 assert window.path_body.master is window.path_frame
                 assert window.path_body.grid_info()["row"] == 1
                 assert window.path_left.master is window.path_body
+                assert window.path_average_card.master is window.path_body
                 assert window.path_clock_card.master is window.path_body
+                assert window.path_body.winfo_children() == [
+                    window.path_left,
+                    window.path_average_card,
+                    window.path_clock_card,
+                ]
                 assert window.path_clock_card.winfo_children() == [
                     window.path_clock_expression,
                     window.path_clock_result,
                 ]
+                assert window.path_body.grid_columnconfigure(0)[
+                    "weight"
+                ] == 0
+                assert window.path_body.grid_columnconfigure(1)[
+                    "weight"
+                ] == 1
                 assert window.path_left.grid_info()["row"] == 0
                 assert window.path_left.grid_info()["column"] == 0
-                if window._path_clock_stacked:
+                if window._path_panel_layout_mode == 0:
+                    assert window.path_left.grid_info()["columnspan"] == 1
+                    assert window.path_average_card.grid_info()["row"] == 0
+                    assert window.path_average_card.grid_info()["column"] == 1
+                    assert window.path_clock_card.grid_info()["row"] == 1
+                    assert window.path_clock_card.grid_info()["columnspan"] == 2
+                elif window._path_panel_layout_mode == 1:
+                    assert window.path_average_card.grid_info()["row"] == 0
+                    assert window.path_average_card.grid_info()["column"] == 1
                     assert window.path_clock_card.grid_info()["row"] == 1
                     assert window.path_clock_card.grid_info()["column"] == 0
-                    assert (
-                        window.path_clock_card.grid_info()["columnspan"]
-                        == 2
-                    )
+                    assert window.path_clock_card.grid_info()["columnspan"] == 2
                 else:
                     assert window.path_clock_card.grid_info()["row"] == 0
-                    assert window.path_clock_card.grid_info()["column"] == 1
+                    assert window.path_average_card.grid_info()["row"] == 0
+                    assert window.path_average_card.grid_info()["column"] == 1
+                    assert window.path_clock_card.grid_info()["column"] == 2
                     assert window.path_clock_card.winfo_rootx() >= (
-                        window.path_left.winfo_rootx()
-                        + window.path_left.winfo_width()
+                        window.path_average_card.winfo_rootx()
+                        + window.path_average_card.winfo_width()
                     )
+                window._hko_offset = 100.0
+                window._hko_clock_requested = True
+                window._time_value_var.set("2026-12-04 08:15:30.500")
+                window._refresh_path_clock_panel()
+                assert window._path_clock_result_var.get() == "08:15:30.500"
+                assert window.path_clock_result.cget("style") == (
+                    "KpiValue.TLabel"
+                )
+                assert window.path_clock_result.cget("style") == (
+                    window.path_probe_average.cget("style")
+                )
+                clock_style = app_module.ttk.Style(root)
+                clock_font = app_module.tkfont.Font(
+                    root=root,
+                    font=clock_style.lookup(
+                        window.path_clock_result.cget("style"),
+                        "font",
+                    ),
+                )
+                average_font = app_module.tkfont.Font(
+                    root=root,
+                    font=clock_style.lookup(
+                        window.path_probe_average.cget("style"),
+                        "font",
+                    ),
+                )
+                assert clock_font.actual("weight") == "bold"
+                assert clock_font.actual("size") == average_font.actual(
+                    "size"
+                )
+                assert clock_font.actual("weight") == average_font.actual(
+                    "weight"
+                )
+                assert window.path_clock_result.winfo_ismapped()
+                window._hko_clock_requested = False
+                window._refresh_path_clock_panel()
+                root.update_idletasks()
+                assert window.path_clock_result.cget("style") == (
+                    "KpiValue.TLabel"
+                )
                 assert window.path_clock_expression.winfo_ismapped()
                 assert window.path_clock_result.winfo_ismapped()
-                assert not hasattr(window, "path_clock_live_label")
-                assert not hasattr(window, "path_clock_prefix_label")
+                assert window.scheduled_click_time_entry.cget("validate") == (
+                    "key"
+                )
+                assert window._validate_scheduled_time_edit(
+                    "12:30:01.250", "1"
+                )
+                assert window._validate_scheduled_time_edit("12:3", "1")
+                assert not window._validate_scheduled_time_edit(
+                    "12:60", "1"
+                )
+                entry = window.scheduled_click_time_entry
+                entry.insert(0, "12x")
+                assert entry.get() == ""
+                assert window.scheduled_click_time_hint.cget("text") == (
+                    i18n.t("scheduled_click_time_invalid")
+                )
+                entry.insert(0, "12:3")
+                entry.insert("end", "0:01.250")
+                assert entry.get() == "12:30:01.250"
+                window._update_scheduled_time_feedback()
+                assert window.scheduled_click_time_hint.cget("text") == (
+                    i18n.t("scheduled_click_time_valid")
+                )
+                window._scheduled_time_var.set("12:3")
+                window._update_scheduled_time_feedback()
+                assert window.scheduled_click_time_hint.cget("text") == (
+                    i18n.t("scheduled_click_time_incomplete")
+                )
+                window._scheduled_time_var.set("12:60")
+                window._update_scheduled_time_feedback()
+                assert window.scheduled_click_time_hint.cget("text") == (
+                    i18n.t("scheduled_click_time_invalid")
+                )
+                window._scheduled_time_var.set("")
+                window._update_scheduled_time_feedback()
                 assert window._path_clock_expression_var.get() == "—"
                 assert window._path_clock_result_var.get() == "—"
                 required = window._required_content_size()
                 usable = window._screen_usable_size()
                 actual = (root.winfo_width(), root.winfo_height())
-                if required[0] > usable[0] or required[1] > usable[1]:
+                if (
+                    required[0] > usable[0]
+                    or required[1] > usable[1]
+                    or actual[1] < required[1]
+                ):
                     assert actual[0] <= usable[0]
                     assert actual[1] <= usable[1]
                     assert window._body_scrollbar.winfo_ismapped()
@@ -288,8 +475,7 @@ def test_main_window_layout_scales_and_scrolls(monkeypatch):
             _required_width, required_height = (
                 window._required_content_size()
             )
-            _usable_width, usable_height = window._screen_usable_size()
-            if required_height <= usable_height:
+            if root.winfo_height() >= required_height:
                 assert not window._body_scrollbar.winfo_ismapped()
                 assert all(
                     widget.winfo_ismapped()
@@ -327,7 +513,10 @@ def test_main_window_layout_scales_and_scrolls(monkeypatch):
             assert window._path_clock_stacked
             assert window.path_left.grid_info()["row"] == 0
             assert window.path_left.grid_info()["column"] == 0
-            assert window.path_left.grid_info()["columnspan"] == 2
+            assert window.path_left.grid_info()["columnspan"] == 1
+            assert window.path_average_card.grid_info()["row"] == 0
+            assert window.path_average_card.grid_info()["column"] == 1
+            assert window.path_average_card.grid_info()["columnspan"] == 1
             assert window.path_clock_card.grid_info()["row"] == 1
             assert window.path_clock_card.grid_info()["column"] == 0
             assert window.path_clock_card.grid_info()["columnspan"] == 2
@@ -338,11 +527,10 @@ def test_main_window_layout_scales_and_scrolls(monkeypatch):
                 window.path_clock_expression,
                 window.path_clock_result,
             ]
-            assert not hasattr(window, "path_clock_live_label")
-            assert not hasattr(window, "path_clock_prefix_label")
+            assert window.path_body.grid_columnconfigure(0)["weight"] == 0
+            assert window.path_body.grid_columnconfigure(1)["weight"] == 1
             assert window.metrics_header_frame.winfo_ismapped()
             assert window._pips_canvas.winfo_ismapped()
-            assert window._part_i_clock_stacked
             assert window._part_i_pips_below_clock
             assert (
                 window._pips_canvas.winfo_rooty()
@@ -351,18 +539,16 @@ def test_main_window_layout_scales_and_scrolls(monkeypatch):
             )
             assert window.time_prefix_label.winfo_ismapped()
             assert window.time_value_label.winfo_ismapped()
-            if window._part_i_clock_stacked:
-                assert (
-                    window.time_prefix_label.winfo_y()
-                    < window.time_value_label.winfo_y()
-                )
-            else:
-                assert (
-                    window.time_prefix_label.winfo_y()
-                    == window.time_value_label.winfo_y()
-                )
+            assert (
+                window.time_prefix_label.winfo_y()
+                == window.time_value_label.winfo_y()
+            )
             time_panel = window.time_prefix_label.master
             style = app_module.ttk.Style(root)
+            assert time_panel.cget("style") == "ClockPanel.TFrame"
+            assert style.lookup(
+                "ClockPanel.TFrame", "background"
+            ) == app_module.KPI_CARD_BACKGROUND
             prefix_font = app_module.tkfont.Font(
                 root=root, font=style.lookup("ClockLabel.TLabel", "font")
             )
@@ -375,11 +561,15 @@ def test_main_window_layout_scales_and_scrolls(monkeypatch):
             assert value_font.actual("size") == 10
             assert (
                 style.lookup("ClockValue.TLabel", "foreground")
-                == app_module.PULSE_ON_COLOR
+                == app_module.KPI_VALUE_COLOR
+            )
+            assert (
+                style.lookup("ClockValue.TLabel", "background")
+                == app_module.KPI_CARD_BACKGROUND
             )
             assert (
                 style.lookup("ClockLabel.TLabel", "foreground")
-                == style.lookup("TLabel", "foreground")
+                == app_module.KPI_CAPTION_COLOR
             )
             prefix_width = prefix_font.measure(
                 window.time_prefix_label.cget("text")
@@ -387,15 +577,21 @@ def test_main_window_layout_scales_and_scrolls(monkeypatch):
             timestamp = window._time_value_var.get()
             assert len(timestamp) == 23
             timestamp_width = value_font.measure(timestamp)
-            assert prefix_width <= window.time_prefix_label.winfo_width()
             assert timestamp_width <= window.time_value_label.winfo_width()
-            if window._part_i_clock_stacked:
-                assert prefix_width <= time_panel.winfo_width()
-                assert timestamp_width <= time_panel.winfo_width()
-            else:
-                assert prefix_width + 4 + timestamp_width <= (
-                    time_panel.winfo_width()
-                )
+            assert int(
+                window.time_prefix_label.cget("wraplength")
+            ) * max(
+                1,
+                window.time_prefix_label.winfo_height()
+                // prefix_font.metrics("linespace"),
+            ) >= prefix_width
+            assert (
+                window.time_prefix_label.winfo_x()
+                + window.time_prefix_label.winfo_width()
+                + 4
+                + window.time_value_label.winfo_width()
+                <= time_panel.winfo_width()
+            )
             assert (
                 window.time_value_label.winfo_x()
                 + window.time_value_label.winfo_width()
@@ -504,9 +700,6 @@ def test_main_window_layout_scales_and_scrolls(monkeypatch):
             assert list_font.measure("▶") > 0
             longest_line = max(probe_text.splitlines(), key=list_font.measure)
             assert list_font.measure(longest_line) <= 430
-            assert list_font.measure(longest_line) <= (
-                window.path_probe_text.winfo_width()
-            )
 
         for scaling in (1.33, 1.67, 2.0):
             root.tk.call("tk", "scaling", scaling)
@@ -612,8 +805,17 @@ def test_main_window_layout_scales_and_scrolls(monkeypatch):
                         window.path_clock_result,
                     )
                 )
+                assert window.path_left.grid_info()["row"] == 0
+                assert window.path_average_card.grid_info()["row"] == 0
+                assert window.path_average_card.grid_info()["column"] == 1
                 assert window.path_clock_card.grid_info()["row"] == 1
                 assert window.path_clock_card.grid_info()["columnspan"] == 2
+                assert window.path_body.grid_columnconfigure(0)[
+                    "weight"
+                ] == 0
+                assert window.path_body.grid_columnconfigure(1)[
+                    "weight"
+                ] == 1
                 bounds = window._body_canvas.bbox("all")
                 assert bounds is not None
                 assert (

@@ -92,6 +92,58 @@ def test_parse_preset_time_preserves_timezone_and_milliseconds():
 
 
 @pytest.mark.parametrize(
+    "value",
+    (
+        "",
+        "0",
+        "2",
+        "23:",
+        "23:5",
+        "23:59:",
+        "23:59:5",
+        "23:59:59.",
+        "23:59:59.9",
+        "23:59:59.999",
+    ),
+)
+def test_preset_time_prefix_accepts_only_viable_partial_values(value):
+    assert autoclick.is_valid_preset_time_prefix(value)
+
+
+@pytest.mark.parametrize(
+    "value",
+    (
+        "24",
+        "12x",
+        "12:6",
+        "12:60",
+        "12:34:6",
+        "12:34:60",
+        "12.34",
+        "12:34:56:789",
+        "12:34:56.1000",
+        "１２:34:56.789",
+    ),
+)
+def test_preset_time_prefix_rejects_impossible_values(value):
+    assert not autoclick.is_valid_preset_time_prefix(value)
+
+
+@pytest.mark.parametrize(
+    ("value", "expected"),
+    (
+        ("12:30:01.250", True),
+        ("12:60:01.250", False),
+        ("12:30:01.25", False),
+    ),
+)
+def test_preset_time_format_requires_complete_in_range_value(
+    value, expected
+):
+    assert autoclick.is_valid_preset_time_format(value) is expected
+
+
+@pytest.mark.parametrize(
     "raw",
     ("1:02:03.004", "12:02:03", "12:02:03.4", "24:00:00.000", "12:60:00.000"),
 )
@@ -140,6 +192,7 @@ def test_scheduled_clicker_polls_hko_time_and_clicks_area_center(monkeypatch):
 def test_scheduled_clicker_cancel_stops_pending_click(monkeypatch):
     target = datetime.now(HKO_TIMEZONE) + timedelta(hours=1)
     sampled = threading.Event()
+    triggered = threading.Event()
     clicks, _left_button = patch_pynput(monkeypatch)
 
     def fake_hko_now(_offset):
@@ -147,7 +200,7 @@ def test_scheduled_clicker_cancel_stops_pending_click(monkeypatch):
         return datetime.now(HKO_TIMEZONE)
 
     monkeypatch.setattr(autoclick.monitor, "hko_now", fake_hko_now)
-    clicker = autoclick.ScheduledClicker()
+    clicker = autoclick.ScheduledClicker(on_triggered=triggered.set)
     clicker.arm(target, autoclick.RectangleArea(0, 0, 2, 2))
     assert sampled.wait(1)
 
@@ -156,6 +209,7 @@ def test_scheduled_clicker_cancel_stops_pending_click(monkeypatch):
 
     assert clicks == []
     assert not clicker._thread.is_alive()
+    assert not triggered.is_set()
 
 
 def test_scheduled_clicker_surfaces_click_exceptions(monkeypatch):

@@ -112,19 +112,21 @@ def test_start_retranslate_stop_restart_and_close_lifecycle(monkeypatch):
         assert app.root.winfo_height() > 0
         assert app_module.PIP_DEFAULT_COLOR == "#999999"
         assert app_module.PIP_ACTIVE_COLOR == "#00a000"
-        pip_font = app._pip_font
-        assert pip_font.cget("family") == app._ui_font_family()
-        assert pip_font.actual("size") == 14
-        assert pip_font.actual("weight") == "bold"
-        pip_width = pip_font.measure("-")
-        pip_xs = [
-            canvas.coords(f"pip{index}")[0]
+        pip_coords = [
+            canvas.coords(f"pip{index}")
             for index in range(pulse.PIP_COUNT)
         ]
         assert all(
-            pytest.approx(right - left) == pip_width + 8
-            for left, right in zip(pip_xs, pip_xs[1:])
+            pytest.approx(coords[2] - coords[0]) == 5
+            and pytest.approx(coords[3] - coords[1]) == 5
+            for coords in pip_coords
         )
+        assert all(
+            pytest.approx(right[0] - left[2]) == 8
+            for left, right in zip(pip_coords, pip_coords[1:])
+        )
+        assert pytest.approx(pip_coords[0][0]) == 40
+        assert pytest.approx(pip_coords[-1][2]) == 110
         assert app._flash_job is None
         assert app._pips_job is None
         assert pip_colors() == [app_module.PIP_DEFAULT_COLOR] * pulse.PIP_COUNT

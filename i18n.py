@@ -4,7 +4,7 @@
 # Add each new user-visible string to every supported language.
 TRANSLATIONS: dict[str, dict[str, str]] = {
     "en": {
-        "app_title": "Network Latency Monitor",
+        "app_title": "Network Latency Monitor Plus",
         "developer_name": "Tin 7 Development Team",
         "host_label": "Host:",
         "empty_host_title": "Host required",
@@ -146,9 +146,9 @@ TRANSLATIONS: dict[str, dict[str, str]] = {
         ),
         "help_time_title": "Atomic Clock (HK Observatory)",
         "help_time_body": (
-            "The bold red time value is visual emphasis only; its colour does "
-            "not indicate synchronization health. Check the status bar for "
-            "NTP synchronization status."
+            "The bold cyan time value on a dark background is visual emphasis "
+            "only; its colour does not indicate synchronization health. "
+            "Check the status bar for NTP synchronization status."
         ),
         "help_request_path_title": "Request Path",
         "help_request_path_body": (
@@ -386,9 +386,14 @@ TRANSLATIONS: dict[str, dict[str, str]] = {
         "report_via_ssdp": "(via SSDP)",
         "report_via_http": "(via HTTP)",
         "hko_time_prefix": "Atomic Clock (HK Observatory): ",
-        "scheduled_click_title": "Part II - Scheduled Click",
+        "scheduled_click_title": "Part II - Schedule to click",
         "scheduled_click_preset_time": "Preset Time:",
         "scheduled_click_time_hint": "HH:MM:SS.mmm",
+        "scheduled_click_time_incomplete": "Incomplete time — enter all fields.",
+        "scheduled_click_time_invalid": (
+            "Use HH:MM:SS.mmm (hours 00–23, minutes/seconds 00–59, ms 000–999)."
+        ),
+        "scheduled_click_time_valid": "Time format valid.",
         "scheduled_click_select_area": "Select Area",
         "scheduled_click_arm": "Schedule start",
         "scheduled_click_cancel": "Cancel",
@@ -433,7 +438,7 @@ TRANSLATIONS: dict[str, dict[str, str]] = {
         "latency_format": "{value:.2f} ms",
     },
     "zh_HK": {
-        "app_title": "網絡延遲監測器",
+        "app_title": "網絡延遲監測器 Plus",
         "developer_name": "田七開發小組",
         "host_label": "主機：",
         "empty_host_title": "需要輸入主機",
@@ -567,8 +572,9 @@ TRANSLATIONS: dict[str, dict[str, str]] = {
         ),
         "help_time_title": "原子鐘（香港天文台）",
         "help_time_body": (
-            "此時間顯示以「原子鐘（香港天文台）」為標題。時間數值以粗體紅色"
-            "呈現，只作視覺強調，不代表 NTP 同步健康狀態、準確度或失敗警示。"
+            "此時間顯示以「原子鐘（香港天文台）」為標題。時間數值以粗體青綠色"
+            "字體置於深色背景，只作視覺強調，不代表 NTP 同步健康狀態、準確度"
+            "或失敗警示。"
             "請查看狀態列了解最近一次 NTP 同步及其狀態；停止監察後，時間會"
             "保留最後顯示值。"
         ),
@@ -766,9 +772,14 @@ TRANSLATIONS: dict[str, dict[str, str]] = {
         "report_via_ssdp": "（透過 SSDP）",
         "report_via_http": "（透過 HTTP）",
         "hko_time_prefix": "原子鐘（香港天文台）：",
-        "scheduled_click_title": "第二部分 - 定時點擊",
+        "scheduled_click_title": "第二部分 - 排程點擊",
         "scheduled_click_preset_time": "預設時間：",
         "scheduled_click_time_hint": "HH:MM:SS.mmm",
+        "scheduled_click_time_incomplete": "時間未輸入完整，請填妥所有欄位。",
+        "scheduled_click_time_invalid": (
+            "格式錯誤：請用 HH:MM:SS.mmm（時 00–23、分秒 00–59、毫秒 000–999）。"
+        ),
+        "scheduled_click_time_valid": "時間格式正確。",
         "scheduled_click_select_area": "選擇範圍",
         "scheduled_click_arm": "排程開始",
         "scheduled_click_cancel": "取消",

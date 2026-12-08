@@ -132,7 +132,7 @@ def test_build_report_contains_summary_and_one_row_per_sample(monkeypatch):
     text = build_report(_report_meta(), _samples())
 
     assert isinstance(text, str)
-    assert "Network Latency Monitor" in text
+    assert "Network Latency Monitor Plus" in text
     assert "1.10.0" in text
     assert i18n.t("mode_1min") in text
     assert "18.35 ms" in text
@@ -175,7 +175,7 @@ def test_build_report_uses_current_language(monkeypatch):
 
     text = build_report(_report_meta(), [])
 
-    assert "網絡延遲監測器" in text
+    assert "網絡延遲監測器 Plus" in text
     assert "記錄 1 分鐘" in text
     assert "網絡評估" in text
     assert "沒有記錄到樣本。" in text

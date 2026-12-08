@@ -1,6 +1,6 @@
 # Architecture
 
-Version: 1.35.0
+Version: 1.41.0
 
 ## Project Overview
 
@@ -80,23 +80,31 @@ tests/
 
 ### UI
 
-The app title is “Network Latency Monitor” in English and “網絡延遲監測器” in Traditional Chinese. The title and header label are refreshed through `retranslate_ui()`. The title, full-label 9-point language toggle, version/developer subtitle, Local Network panel, Request Path panel, Part II Scheduled Click panel, and live assessment verdict share a responsive main window. A bold Part I header sits at the left of the recording-mode row, with the three mode options aligned to the right. From top to bottom, the content stack places the Part I row, Host/Interval controls, the Atomic Clock (HK Observatory) and six-pip indicator directly below Host, the five metric values and Reset/Start controls in a two-row grid, a horizontal divider, Part II Scheduled Click, Request Path, Local Network, verdict, and chart. The metrics are part of Part I; there is no separate Metrics heading or section. The clock and pips share a compact line; the five metrics use three cells on the first row and two on the second, with Reset/Start alongside the second row. At narrow widths the Part I clock labels stack, and the pips move below them when needed. The Atomic Clock prefix and timestamp use bold 10-point ttk styles; the timestamp is red for visual emphasis only, not as a synchronization or health indicator. Part II accepts an `HH:MM:SS.mmm` preset in HKO time, opens a borderless area picker covering the virtual desktop, displays the selected screen coordinates, and provides a Schedule start/Stop toggle, a Test Click button, and localized status. Part II is independent of the Part I latency worker: Schedule start starts an HKO sync when needed and waits for its result without starting network-latency measurements. Stop cancels a pending sync and any armed click; it freezes the last displayed Part I clock when Part I is idle, but does not stop its tick when monitoring is running. The area button reads Select Area when closed and Cancel while the picker is open; Cancel or Escape discards the selection, while Enter or double-click confirms it. The picker lets the user draw a rectangle, move it, resize it with corner and edge handles, or cancel with Escape. Request Path and Local Network titles use bold 10-point styles. Request Path has a left column with the localized per-probe one-way history heading, a fixed five-line scrollable Text area, and a dark KPI card for the average latency value, localized unit, and path sequence; its right column contains the current UTC-time expression and UTC-minus-average result, not a duplicate Atomic Clock display. The two columns stack below 760 px. Starting Part II clears the prior run's UTC-minus-average readout; it remains clear while Part I is idle and resumes when Part I starts. The history Text uses a black background and green text. New probe lines append and scroll into view; language changes, Reset, Stop, and history trimming rebuild the Text from stored snapshots without changing their values. On a normal desktop, initial auto-fit shows all content without a body scrollbar when the usable screen height can accommodate it; the scrollbar appears only when content exceeds the available viewport. At 480×640, the Part I clock, Request Path labels, list, KPI card, and stacked UTC readout, verdict, chart, and status bar fit without clipping in both languages; the measured heights are recorded in `TEST_REPORT.md`. The longest Request Path sample line measured 256 px and 290 px respectively, within the 430 px target. The Local Network panel follows Request Path and has only gateway identity and Gateway RTT rows; per-run DNS and path diagnostics are shown in Request Path and reports.
+The app title is “Network Latency Monitor Plus” in English and “網絡延遲監測器 Plus” in Traditional Chinese. The title and header label are refreshed through `retranslate_ui()`. The title, full-label 9-point language toggle, version/developer subtitle, Local Network panel, Request Path panel, Part II Schedule to click panel, and live assessment verdict share a responsive main window. A bold Part I header sits at the left of the recording-mode row, with the three mode options aligned to the right. From top to bottom, the content stack places the Part I row, Host/Interval controls, the Atomic Clock (HK Observatory) and six-pip indicator directly below Host, the five metric values and Reset/Start controls in a two-row grid, a horizontal divider, Part II Schedule to click, Request Path, Local Network, verdict, and chart. The metrics are part of Part I; there is no separate Metrics heading or section. The clock and pips share a compact line; the five metrics use three cells on the first row and two on the second, with Reset/Start alongside the second row. The Atomic Clock caption and timestamp remain on one row at all widths; at narrow widths the caption wraps and the pips move below the clock row when needed. The Atomic Clock prefix and timestamp use bold 10-point ttk styles with a dark background and cyan timestamp; its color is visual emphasis only, not a synchronization or health indicator. Part II accepts an `HH:MM:SS.mmm` preset in HKO time, opens a borderless area picker covering the virtual desktop, displays the selected screen coordinates, and provides a Schedule start/Stop toggle, a Test Click button, and localized status. Part II is independent of the Part I latency worker: Schedule start starts an HKO sync when needed and waits for its result without starting network-latency measurements. Stop cancels a pending sync and any armed click; it freezes the last displayed Part I clock when Part I is idle, but does not stop its tick when monitoring is running. While Schedule start is active, a yellow cross indicator follows the pointer at a slight offset and flashes every 500 ms; it disappears on completion, cancellation, or window close. The area button reads Select Area when closed and Cancel while the picker is open; Cancel or Escape discards the selection, while Enter or double-click confirms it. The picker lets the user draw a rectangle, move it, resize it with corner and edge handles, or cancel with Escape. Request Path and Local Network titles use bold 10-point styles. Request Path has three sibling display panels: per-probe history, the average-latency KPI, and UTC-time/UTC-minus-average readouts. The history panel is fixed-width in column 0; the average KPI in column 1 has weight 1 and absorbs horizontal resize space. They remain side by side at every viewport width; only the third panel moves below them below 900 px. During Schedule start, the third panel's existing `path_clock_result` label displays the live HKO Atomic Clock time in `HH:MM:SS.mmm` using the bold `KpiValue.TLabel` style, matching the second-panel average KPI's 24-point font while retaining its cyan foreground and dark background. If the time has not synced yet, the value remains empty rather than showing fallback text.  On Stop, the third panel returns to the UTC readouts only if Part I is still running; otherwise it is cleared. The history Text uses a black background and green text, and its entries word-wrap in the narrow side-by-side layout. New probe lines append and scroll into view; language changes, Reset, Stop, and history trimming rebuild the Text from stored snapshots without changing their values. On a normal desktop, initial auto-fit shows all content without a body scrollbar when the usable screen height can accommodate it; the scrollbar appears only when content exceeds the available viewport. At 480 x 640, the Part I clock caption wraps beside its time value, the pips sit below that row, and the Request Path history/KPI stay side by side with UTC readouts below; measured widget sizes and scrolling behavior are recorded in `TEST_REPORT.md`. The longest Request Path sample line measured 256 px and 290 px respectively, within the 430 px target. The Local Network panel follows Request Path and has only gateway identity and Gateway RTT rows; per-run DNS and path diagnostics are shown in Request Path and reports.
 
-#### Part II - Scheduled Click
+#### Part II - Schedule to click
 
-The Part II - Scheduled Click panel is localized in English and Hong Kong Traditional
+The Part II - Schedule to click panel is localized in English and Hong Kong Traditional
 Chinese. Preset times use the current HKO date and UTC+8 timezone, require a
 strict `HH:MM:SS.mmm` format, and must be in the future. Schedule start requires a selected
-rectangle; if the HKO clock has not been synced, it starts a background sync
+rectangle. The Preset Time entry restricts edits to viable digits and
+separator positions, shows localized inline feedback for incomplete or
+invalid values, and does not arm until hours are 00-23, minutes and seconds
+are 00-59, and milliseconds are 000-999. The field is disabled while
+Schedule start is active. If the HKO clock has not been synced, Schedule
+start begins a background sync
 and arms the click when the sync succeeds. The Schedule start button toggles
 to Stop while the HKO clock is requested, synchronization is pending, or a
 click is armed. Stop cancels the click and pending sync. If Part I is idle,
 its HKO tick is cancelled and its displayed timestamp freezes; if Part I is
-running, its clock tick continues. Starting Part II clears the prior
-UTC-minus-average readout in the Request Path card and suppresses stale
-Part-I values until Part I starts again. Schedule start synchronizes HKO time
-for the scheduled action without displaying a second live clock in Request
-Path. The area button reads
+running, its clock tick continues. Schedule start displays the live HKO clock in the existing `path_clock_result`
+label in the third Request Path panel using the Part I clock's
+`HH:MM:SS.mmm` format, bold cyan-on-dark style, while
+synchronizing HKO time for the scheduled action. While scheduling is active,
+a small topmost yellow cursor indicator with a dark cross follows the pointer
+at a slight offset and flashes every 500 ms. It is hidden on click completion,
+Stop/cancellation, or window close. Stop restores the UTC readouts only if
+Part I remains active. The area button reads
 “Select Area” while the picker is closed and “Cancel” while it is open.
 Clicking Cancel or pressing Escape clears the current selection so it can be
 reselected. The borderless picker covers
@@ -117,12 +125,7 @@ shown in the panel status.
 
 #### Request Path layout and UTC readout
 
-The Request Path body places its history and average-latency KPI card in the
-left column and two UTC readout rows in the right column. Once the mapped
-body viewport is narrower than 760 px, the right-hand readout stacks below
-the left column; otherwise the columns remain side by side. This preserves
-the average tile on the left while allowing the readout to use the available
-width.
+The Request Path body has three sibling panels: probe history, the average-latency KPI, and a third panel used for two UTC readout rows or the scheduled HKO clock. The history is fixed-width, while the KPI panel has weight 1 and absorbs resize space; both remain side by side at every viewport width, with history entries word-wrapped when narrow. At widths of at least 900 px the third panel shares that row; below 900 px it moves beneath the first two panels. During Schedule start the existing `path_clock_result` label displays the live HKO clock in `HH:MM:SS.mmm` using the bold `KpiValue.TLabel` style, matching the second-panel average KPI's 24-point font while retaining its cyan foreground and dark background. Before sync completes, it remains empty instead of displaying fallback text. After Stop, it restores the UTC readouts only when Part I is still running.
 
 The readout shows the current UTC time and that time minus the available
 one-way average. It converts the NTP-synchronized Hong Kong Observatory
@@ -172,14 +175,10 @@ The detailed viewport and content measurements are recorded in
 
 Only the Gateway (Router) RTT line uses the ttk `PulseOn.TLabel` and `PulseOff.TLabel` styles, which differ only by foreground color. Its widget font remains bold at 9 pt. While running, its style alternates between red (`#c62828`) and dark grey (`#444444`) with the existing 500 ms `root.after` callback. This is a 2 Hz state-change rate, deliberately below the 3 Hz photosensitivity threshold. The running site Average remains available to the chart, assessment, report Summary, and recorded samples; it is not among the five displayed Part I metric values and does not participate in this flash.
 
-The six bold hyphens in the Part I metrics frame are text items on a
-150 × 24 Tk-unit Canvas, set in a bold 14 pt font derived from
-`self._ui_font_family()`. Their horizontal spacing is based on the measured
-hyphen width plus an 8 px gap, with the six-item group centered in the Canvas.
-The pip-only row sits above the compact metric values. The default grey is
-`#999999`; active pips use brighter green `#00a000`. On every 1000 ms pip
-tick, all six Canvas items are set to green or grey from
-`pulse.pip_states(self._pip_step)`.
+The six indicators are 5 px circle ovals on a 150 × 24 Tk-unit Canvas,
+centered as a group with an 8 px gap. The default grey is `#999999`; active
+pips use brighter green `#00a000`. On every 1000 ms pip tick, all six Canvas
+items are set to green or grey from `pulse.pip_states(self._pip_step)`.
 
 By default, `pip_states()` cumulatively fills the pips and holds the all-green state for one extra step. For six pips, the seven-step cycle is:
 
@@ -319,7 +318,7 @@ Timestamps use the canonical format `YYYY-MM-DD HH:MM:SS.mmm`. The status bar re
 
 ### Atomic Clock (HK Observatory)
 
-The worker samples `tx_time` and computes a monotonic clock offset. While monitoring is running, the UI interpolates current HKO time from `time.monotonic() + offset` and refreshes the “Atomic Clock (HK Observatory)” label every 100 ms. Its prefix uses a bold 10-point default-foreground style, and the bold 10-point timestamp is red (`#c62828`) as visual emphasis only; the colour is not an NTP health indicator. Stop cancels the scheduled tick and leaves the last displayed value unchanged; Start resumes from the current monotonic time using the retained offset. The display is explicitly UTC+8. A failed sync preserves the previous offset so the clock continues ticking while running; the status bar reports NTP health according to the failure state. While stopped, the status bar shows the stopped status instead of updating the NTP-sync age counter. The existing `hko_time_prefix` i18n key is retained; English displays “Atomic Clock (HK Observatory): ” and Traditional Chinese displays “原子鐘（香港天文台）：”. The Help panel identifies the same clock and explains that red is cosmetic emphasis.
+The worker samples `tx_time` and computes a monotonic clock offset. While monitoring is running, the UI interpolates current HKO time from `time.monotonic() + offset` and refreshes the “Atomic Clock (HK Observatory)” label every 100 ms. Its prefix uses a bold 10-point light-foreground style on a dark background, and the bold 10-point timestamp is cyan (`#00E5FF`) on that same background as visual emphasis only; the colour is not an NTP health indicator. Stop cancels the scheduled tick and leaves the last displayed value unchanged; Start resumes from the current monotonic time using the retained offset. The display is explicitly UTC+8. A failed sync preserves the previous offset so the clock continues ticking while running; the status bar reports NTP health according to the failure state. While stopped, the status bar shows the stopped status instead of updating the NTP-sync age counter. The existing `hko_time_prefix` i18n key is retained; English displays “Atomic Clock (HK Observatory): ” and Traditional Chinese displays “原子鐘（香港天文台）：”. The Help panel identifies the same clock and explains that color is cosmetic emphasis.
 
 ### NTP Failure Handling
 

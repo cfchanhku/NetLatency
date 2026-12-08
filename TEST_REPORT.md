@@ -1,53 +1,77 @@
-# QA Test Report — 1.35.0
+# QA Test Report — 1.41.0
 
-**Version:** 1.35.0  
-**Date:** 2026-12-08
+**Version:** 1.41.0 | **Date:** 2026-12-08
 
 ## Automated Results
 
-Full test command: `.venv\Scripts\python.exe -m pytest -q` — **357 passed**
-in 10.84 s.
+Full test command: `python -m pytest -q` — **383 passed, 2 skipped** in
+13.69 s.
 
-Layout command:
-`.venv\Scripts\python.exe -m pytest -q -rs tests\test_layout.py` —
-**2 passed** in 4.84 s. The regression checks cover both languages, the
-three-plus-two Part I metric rows, Reset/Start placement, the relocated
-Atomic Clock below Host, and the Request Path right panel without a live
-Atomic Clock. At 480 × 640, the Part I clock labels stack and the pips move
-below them; the Request Path readouts stack below the left history/KPI.
+Focused command:
+`python -m pytest -q tests\test_app_state.py tests\test_layout.py`
+— **72 passed** in 10.59 s.
 
-Version command: `.venv\Scripts\python.exe -m version` printed `1.35.0`.
-No packaging build was performed.
+Version tests verify the semantic version and synchronized documentation. No
+packaging build was performed.
 
 Tk layout tests ran against the available Windows display. Gateway discovery,
 HKO time, clicker callbacks, and network operations were mocked; no live
 latency or NTP measurements were performed.
 
+The localized application title is “Network Latency Monitor Plus” in English
+and “網絡延遲監測器 Plus” in Traditional Chinese; layout checks verify both
+the window title and visible header.
+
 ## Layout Coverage
 
-Part I now puts its live Observatory clock and six-pip indicator on a compact
-line directly below Host/Interval. Latest, Min, and Max occupy the first row;
-Loss rate and Probes share the second row with Reset/Start. The running
-Average remains in the chart and reports, not the five displayed metric
-values. Request Path keeps its history and average KPI on the left; the right
-panel contains only the UTC-time expression and UTC-minus-average result.
+Part I keeps the Atomic Clock caption and timestamp on the same row. At narrow
+widths the caption wraps instead of stacking above the time, and the six 5 px
+circle pips move below that row when needed. The pips retain the existing
+active green (`#00a000`) and default grey (`#999999`) colors, with an 8 px
+gap. The Atomic Clock uses bold cyan (`#00E5FF`) text on the dark KPI
+background (`#0B1220`). Latest, Min, and Max occupy the first metric row;
+Loss rate and Probes share the second row with Reset/Start.
 
-The automated layout tests also exercise both languages at narrow window
-sizes, check mapped controls and scroll behavior, and verify that the
-Request Path right panel has no Atomic Clock prefix/value widgets. These are
-Tk geometry checks, not pixel screenshots or manual visual verification.
+Request Path now has three panels: per-probe history, the average-latency
+KPI, and the UTC-time/UTC-minus-average readouts. The history panel is fixed
+width and the KPI panel absorbs horizontal resize space; both remain on the
+same row at every width. The UTC panel moves below them below 900 px, and
+history entries word-wrap in narrow layouts. During Schedule start, the
+third panel shows the HKO Atomic Clock in `HH:MM:SS.mmm`, using the same
+`path_clock_result` label, with a bold font matching the average-latency KPI
+value in the second panel and a cyan-on-dark style. Until HKO time is
+available, the label remains blank rather than showing fallback text. After
+Stop, it returns to the UTC readouts only if Part I is still running.
+
+The Preset Time entry accepts only viable prefixes of the in-range
+`HH:MM:SS.mmm` format, reports incomplete or rejected input inline in both
+languages, and prevents arming until all fields are valid. The arm flow also
+rechecks the full format before starting an HKO sync or scheduling a click,
+and disables the entry while scheduling is active.
+
+Automated geometry and state tests exercise both languages, narrow window
+sizes and repeated resizes, mapped controls, scrolling, Request Path column
+weights, scheduled-clock format/style, Schedule start/Stop, input
+restrictions, arm guards, the Part II title translations, and the flashing
+yellow cross indicator's 500 ms cycle and cleanup on completion, cancellation,
+and close. These are Tk and state checks, not pixel screenshots or manual
+visual verification.
 
 ## Manual and Mocked Verification Scope
 
 - **Programmatically verified:** Schedule start/Stop state, pending-sync and
   armed-click cancellation, preserving Part I's running clock, freezing the
   last timestamp after a stopped pending sync, language-dependent labels,
-  cleared Request Path readout, full timestamp format, 10 pt bold red clock
-  value, and the two-row Part I layout.
+  scheduled HKO format in the existing result label, exact shared Part I
+  clock style, and Request Path readout restoration; the translated Part II
+  title; the pointer indicator's yellow cross, position-following, flash
+  interval and cleanup; full timestamp format; 10 pt bold cyan-on-dark clock
+  value; fixed/expandable Request Path columns; and the two-row Part I layout.
 - **Mocked:** HKO offset/time, clicker callbacks and pointer actions, gateway
   discovery, and network operations. No actual click or live server request
   was made.
-- **Not manually verified:** selecting a region on physical monitors, a real
+- **Not manually verified:** visual appearance of the floating indicator on
+  physical monitors, selecting a region on physical monitors, a real
   mouse click, live HKO synchronization, macOS/Aqua rendering, or pixel-level
   visual inspection. No booking interaction was performed.
 

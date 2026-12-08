@@ -12,7 +12,52 @@ import time
 import monitor
 
 
-_PRESET_TIME_RE = re.compile(r"^(\d{2}):(\d{2}):(\d{2})\.(\d{3})$")
+_PRESET_TIME_RE = re.compile(
+    r"^([0-9]{2}):([0-9]{2}):([0-9]{2})\.([0-9]{3})$"
+)
+
+
+def _component_prefix_is_valid(value: str, maximum: int) -> bool:
+    if not value:
+        return True
+    return any(
+        f"{candidate:02d}".startswith(value)
+        for candidate in range(maximum + 1)
+    )
+
+
+def is_valid_preset_time_prefix(value: str) -> bool:
+    """Return whether value can still become a valid HH:MM:SS.mmm time."""
+    if len(value) > 12:
+        return False
+    for index, character in enumerate(value):
+        if index in (2, 5):
+            if character != ":":
+                return False
+        elif index == 8:
+            if character != ".":
+                return False
+        elif character < "0" or character > "9":
+            return False
+
+    hours = value[: min(2, len(value))]
+    minutes = value[3 : min(5, len(value))] if len(value) > 3 else ""
+    seconds = value[6 : min(8, len(value))] if len(value) > 6 else ""
+    milliseconds = value[9:] if len(value) > 9 else ""
+    return (
+        _component_prefix_is_valid(hours, 23)
+        and _component_prefix_is_valid(minutes, 59)
+        and _component_prefix_is_valid(seconds, 59)
+        and len(milliseconds) <= 3
+    )
+
+
+def is_valid_preset_time_format(value: str) -> bool:
+    """Return whether value is a complete, in-range HH:MM:SS.mmm string."""
+    return (
+        _PRESET_TIME_RE.fullmatch(value) is not None
+        and is_valid_preset_time_prefix(value)
+    )
 
 
 @dataclass(frozen=True)
@@ -43,7 +88,7 @@ class RectangleArea:
 def parse_preset_time(raw: str, reference_dt: datetime) -> datetime:
     """Parse an HKO local clock time and require it to be in the future."""
     match = _PRESET_TIME_RE.fullmatch(raw)
-    if match is None:
+    if match is None or not is_valid_preset_time_format(raw):
         raise ValueError("invalid preset time")
 
     hour, minute, second, millisecond = map(int, match.groups())

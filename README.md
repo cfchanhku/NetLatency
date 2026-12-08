@@ -1,18 +1,21 @@
-# Network Latency Monitor
+# Network Latency Monitor Plus
 
 A personal desktop network latency monitor for a public booking website. It measures site TCP latency, reports DNS and router-to-site path diagnostics, and displays Hong Kong Observatory time via NTP. It does not automate bookings or improve booking success rates.
 
 Below the header and Part I recording-mode row, the main window places the
 Host/Interval controls, then a compact line with the **Atomic Clock (HK
 Observatory)** and six-pip indicator. Part I's five metric values and
-Reset/Start controls occupy two rows directly below. Part II Scheduled Click,
+Reset/Start controls occupy two rows directly below. Part II Schedule to click,
 Request Path, Local Network, the assessment, chart, and Help/status follow.
 There is no separate Metrics section. The running Average is drawn on the
 chart and included in reports, but is not one of the five displayed metric
 values.
 
-The clock caption and time value are bold; red is visual emphasis only, not a
-time-sync health indicator. The Request Path and Local Network section
+The clock caption and time value stay on the same row at all widths; the
+caption wraps when needed, and the six 5 px circle pips move below that row on
+the narrowest windows. The time value uses bold cyan text on a dark background;
+the color is visual emphasis only, not a time-sync health indicator. The
+Request Path and Local Network section
 titles are bold at 10 pt. The Request Path history list is black with green
 text, and a line of space precedes Local Network.
 
@@ -24,12 +27,18 @@ The visible Request Path panel includes:
 - **Click -> Server (1-way):** DNS lookup duration plus half the latest site
   RTT, shown with its DNS and path components as an estimate.
 
-The Request Path right column shows the current UTC time and its difference
-from the one-way average; it no longer duplicates the Part I Atomic Clock.
-The history and average-latency KPI remain in the left column, and the two
-columns stack on narrower windows. Schedule start clears any prior
-UTC-minus-average readout; it remains clear while Part I is idle to avoid
-showing stale values.
+Request Path has three panels: probe history, the average-latency KPI, and
+current UTC plus UTC-minus-average. The history panel has a fixed width; the
+average-latency panel expands to absorb horizontal resize space. They stay
+side-by-side on the same row at every window width, and history entries wrap
+in narrow layouts. At widths of 900 px or more, the UTC panel shares that
+row; below 900 px it moves beneath the first two panels. During Schedule
+start, the third panel's existing `path_clock_result` label displays the
+live HKO Atomic Clock in `HH:MM:SS.mmm`, using a bold font sized to match
+the average-latency KPI value, while retaining the cyan-on-dark style. It
+remains blank until HKO time is available, then returns to the UTC and
+UTC-minus-average readouts after Stop; those readouts resume only if Part I
+is still running.
 
 Read this as the estimated time from Start until the first request packet
 reaches the server, not the time for the server to finish responding.
@@ -39,17 +48,20 @@ inside the RTT. Stop retains the last value; Reset clears it.
 
 Read the WAN difference as an estimate, not an exact measurement: router and site probes can use different protocols or router ports, and a non-positive difference is shown as probe noise. DNS times near zero are normal when the operating system answers from cache. These values describe network-path timing; they do not predict booking or queue outcomes.
 
-## Part II - Scheduled Click
+## Part II - Schedule to click
 
 The Part I - Network Latency Test row contains the recording mode options on
-the right. The Part II - Scheduled Click panel can move the pointer and click
+the right. The Part II - Schedule to click panel can move the pointer and click
 once at a future time using the Hong Kong Observatory clock. Schedule start
 automatically synchronizes HKO time when needed; Part I does not need to be
 started.
 
 1. Enter a future time as `HH:MM:SS.mmm` (for example, `07:00:00.250`). The
    time is interpreted on the current HKO date in UTC+8; past times and
-   invalid values are rejected.
+   invalid values are rejected. The field restricts input to the required
+   digit/separator positions, shows inline feedback for incomplete or invalid
+   input, and will not arm until the hours, minutes, seconds, and milliseconds
+   are all in range. The field stays locked while Schedule start is active.
 2. Click **Select Area** to open the picker; the button changes to **Cancel**
    while it is open. Click and drag across the target area. Drag the
    rectangle's center to reposition it or use its corner and edge handles to
@@ -64,7 +76,10 @@ started.
 4. Press **Schedule start** to synchronize HKO time if necessary and schedule
    one left click at the center of the selected rectangle. The button changes
    to **Stop** while Part II is active; press it to cancel a pending sync or
-   armed click. When Part I is idle, this also stops the HKO tick and freezes
+   armed click. While active, a small topmost yellow square with a dark cross
+   follows the pointer at a slight offset and flashes every 500 ms. It
+   disappears when the click completes, scheduling is stopped/cancelled, or
+   the window closes. When Part I is idle, this also stops the HKO tick and freezes
    its last displayed time. If Part I is running, its clock continues
    undisturbed. Use **Test Click** for an immediate click at the same center.
 
