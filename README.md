@@ -52,7 +52,11 @@ Read the WAN difference as an estimate, not an exact measurement: router and sit
 
 The Part I - Network Latency Test row contains the recording mode options on
 the right. The Part II - Schedule to click panel can move the pointer and click
-once at a future time using the Hong Kong Observatory clock. Schedule start
+once at a future time using the Hong Kong Observatory clock. The compact
+**Preset Time** input box sits on the first row with its `HH:MM:SS.mmm` hint
+label beside it, **Select Area** and its selected-area readout share the second
+row, and **Schedule start** and **Test Click** share the action row below.
+Schedule start
 automatically synchronizes HKO time when needed; Part I does not need to be
 started.
 

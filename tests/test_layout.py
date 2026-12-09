@@ -422,6 +422,59 @@ def test_main_window_layout_scales_and_scrolls(monkeypatch):
             assert window.scheduled_click_arm_button.cget("text") == i18n.t(
                 "scheduled_click_arm"
             )
+            assert window.scheduled_click_test_button.cget("text") == i18n.t(
+                "scheduled_click_test"
+            )
+            assert window.scheduled_click_time_entry.grid_info()["row"] == 0
+            assert window.scheduled_click_time_hint.grid_info()["row"] == 0
+            assert (
+                window.scheduled_click_time_entry.winfo_x()
+                < window.scheduled_click_time_hint.winfo_x()
+            )
+            assert (
+                abs(
+                    window.scheduled_click_time_entry.winfo_y()
+                    - window.scheduled_click_time_hint.winfo_y()
+                )
+                <= 6
+            )
+            assert (
+                window.scheduled_click_time_entry.winfo_width()
+                <= window.scheduled_click_frame.winfo_width() // 2
+            )
+            assert window.scheduled_click_area_button.grid_info()["row"] == 1
+            assert window.scheduled_click_area_label.grid_info()["row"] == 1
+            assert (
+                window.scheduled_click_area_button.winfo_x()
+                < window.scheduled_click_area_label.winfo_x()
+            )
+            assert (
+                abs(
+                    window.scheduled_click_area_button.winfo_y()
+                    - window.scheduled_click_area_label.winfo_y()
+                )
+                <= 6
+            )
+            assert (
+                window.scheduled_click_arm_button.master
+                is window.scheduled_click_actions
+            )
+            assert (
+                window.scheduled_click_test_button.master
+                is window.scheduled_click_actions
+            )
+            assert (
+                abs(
+                    window.scheduled_click_arm_button.winfo_y()
+                    - window.scheduled_click_test_button.winfo_y()
+                )
+                <= 2
+            )
+            assert (
+                window.scheduled_click_arm_button.winfo_x()
+                < window.scheduled_click_test_button.winfo_x()
+            )
+            assert window.scheduled_click_actions.grid_info()["row"] == 2
             assert window.metrics_frame.winfo_ismapped()
             assert window._pips_canvas.winfo_ismapped()
             assert window.path_frame.cget("style") == (

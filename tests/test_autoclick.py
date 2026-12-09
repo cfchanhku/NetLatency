@@ -67,6 +67,22 @@ def test_move_and_click_waits_after_moving_pointer(monkeypatch):
     assert calls == [((50, 60), left_button, 1)]
 
 
+def test_move_and_click_restores_mouse_control_on_darwin(monkeypatch):
+    associated = []
+    fake_quartz = ModuleType("Quartz")
+    fake_quartz.CGAssociateMouseAndMouseCursorPosition = (
+        lambda state: associated.append(state)
+    )
+    monkeypatch.setitem(sys.modules, "Quartz", fake_quartz)
+    monkeypatch.setattr(autoclick.sys, "platform", "darwin")
+    monkeypatch.setattr(autoclick.time, "sleep", lambda _delay: None)
+    patch_pynput(monkeypatch)
+
+    autoclick.move_and_click(10, 20)
+
+    assert associated == [True]
+
+
 def test_rectangle_area_normalizes_coordinates_and_finds_center():
     area = autoclick.RectangleArea(12, 20, 2, 4)
 

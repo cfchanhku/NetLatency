@@ -1,6 +1,6 @@
 # Architecture
 
-Version: 1.41.0
+Version: 1.44.0
 
 ## Project Overview
 
@@ -86,7 +86,13 @@ The app title is “Network Latency Monitor Plus” in English and “網絡延�
 
 The Part II - Schedule to click panel is localized in English and Hong Kong Traditional
 Chinese. Preset times use the current HKO date and UTC+8 timezone, require a
-strict `HH:MM:SS.mmm` format, and must be in the future. Schedule start requires a selected
+strict `HH:MM:SS.mmm` format, and must be in the future. The **Preset Time**
+input box uses a compact fixed width with its `HH:MM:SS.mmm` / validation label
+beside it on the first row, **Select Area** and the selected-area coordinates
+share the second row, and **Schedule start**, **Test Click**, and the status
+readout share the action row below. On macOS, `move_and_click` calls `CGAssociateMouseAndMouseCursorPosition(True)`
+after synthetic click events to restore hardware pointer movement control.
+Schedule start requires a selected
 rectangle. The Preset Time entry restricts edits to viable digits and
 separator positions, shows localized inline feedback for incomplete or
 invalid values, and does not arm until hours are 00-23, minutes and seconds

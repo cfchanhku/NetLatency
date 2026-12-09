@@ -1,22 +1,33 @@
-# QA Test Report — 1.41.0
+# QA Test Report — 1.44.0
 
-**Version:** 1.41.0 | **Date:** 2026-12-08
+**Version:** 1.44.0 | **Date:** 2026-12-09
 
 ## Automated Results
 
-Full test command: `python -m pytest -q` — **383 passed, 2 skipped** in
-13.69 s.
+Full test command: `.venv/bin/pytest tests -q --tb=short` — **385 passed, 1
+failed** in ~5 s (passing `tests` avoids pytest recursing into the `dmg_root/`
+macOS `/Applications` symlink). The single failure is the pre-existing macOS
+Aqua Tk `winfo_ismapped()` check on `radiobutton3` at
+`tests/test_layout.py:830` in `test_main_window_layout_scales_and_scrolls`.
 
 Focused command:
-`python -m pytest -q tests\test_app_state.py tests\test_layout.py`
-— **72 passed** in 10.59 s.
+`.venv/bin/pytest tests/test_autoclick.py tests/test_app_state.py tests/test_layout.py --tb=short`
+— **109 passed, 1 failed** (same pre-existing `radiobutton3.winfo_ismapped()`
+failure at `tests/test_layout.py:830`).
 
 Version tests verify the semantic version and synchronized documentation. No
 packaging build was performed.
 
-Tk layout tests ran against the available Windows display. Gateway discovery,
+Tk layout tests ran against the local macOS display. Gateway discovery,
 HKO time, clicker callbacks, and network operations were mocked; no live
-latency or NTP measurements were performed.
+latency or NTP measurements were performed. Part II layout assertions in
+`tests/test_layout.py` verify that `scheduled_click_time_entry` stays compact
+(at most half the frame width) on `row=0` with `scheduled_click_time_hint`
+beside it, `scheduled_click_area_button` and `scheduled_click_area_label`
+share `row=1`, and `scheduled_click_arm_button` and
+`scheduled_click_test_button` share `scheduled_click_actions` on `row=2`.
+Autoclick tests also verify that `move_and_click` re-associates hardware
+pointer movement on macOS via `CGAssociateMouseAndMouseCursorPosition(True)`.
 
 The localized application title is “Network Latency Monitor Plus” in English
 and “網絡延遲監測器 Plus” in Traditional Chinese; layout checks verify both

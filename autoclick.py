@@ -6,6 +6,7 @@ from collections.abc import Callable
 from dataclasses import dataclass
 from datetime import datetime
 import re
+import sys
 import threading
 import time
 
@@ -106,14 +107,28 @@ def parse_preset_time(raw: str, reference_dt: datetime) -> datetime:
     return target_dt
 
 
+def _restore_mouse_control() -> None:
+    """Re-associate hardware pointer movement after synthetic click events."""
+    if sys.platform != "darwin":
+        return
+    try:
+        import Quartz
+    except ImportError:
+        return
+    Quartz.CGAssociateMouseAndMouseCursorPosition(True)
+
+
 def move_and_click(x: int, y: int) -> None:
     """Move the pointer and perform one left click."""
     from pynput.mouse import Button, Controller
 
     controller = Controller()
-    controller.position = (x, y)
-    time.sleep(0.02)
-    controller.click(Button.left, 1)
+    try:
+        controller.position = (x, y)
+        time.sleep(0.02)
+        controller.click(Button.left, 1)
+    finally:
+        _restore_mouse_control()
 
 
 class ScheduledClicker:

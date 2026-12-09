@@ -695,7 +695,7 @@ class LatencyApp:
             padding=6,
         )
         self.scheduled_click_frame.pack(fill="x")
-        self.scheduled_click_frame.columnconfigure(1, weight=1)
+        self.scheduled_click_frame.columnconfigure(2, weight=1)
         self.scheduled_click_time_label = ttk.Label(
             self.scheduled_click_frame, text=""
         )
@@ -719,7 +719,7 @@ class LatencyApp:
             invalidcommand=reject_time_command,
         )
         self.scheduled_click_time_entry.grid(
-            row=0, column=1, sticky="ew"
+            row=0, column=1, sticky="w"
         )
         self.scheduled_click_time_entry.bind(
             "<KeyRelease>", self._on_scheduled_time_key_release
@@ -728,9 +728,10 @@ class LatencyApp:
             self.scheduled_click_frame,
             text="",
             foreground="#666666",
+            anchor="w",
         )
         self.scheduled_click_time_hint.grid(
-            row=1, column=1, sticky="w"
+            row=0, column=2, sticky="ew", padx=(6, 0)
         )
         self.scheduled_click_area_button = ttk.Button(
             self.scheduled_click_frame,
@@ -738,7 +739,7 @@ class LatencyApp:
             command=self._select_scheduled_area,
         )
         self.scheduled_click_area_button.grid(
-            row=2, column=0, sticky="w", pady=(4, 0)
+            row=1, column=0, sticky="w", pady=(4, 0)
         )
         self.scheduled_click_area_label = ttk.Label(
             self.scheduled_click_frame,
@@ -746,20 +747,20 @@ class LatencyApp:
             anchor="w",
         )
         self.scheduled_click_area_label.grid(
-            row=2, column=1, sticky="ew", padx=(6, 0), pady=(4, 0)
+            row=1, column=1, columnspan=2, sticky="ew", pady=(4, 0)
         )
         self.scheduled_click_actions = ttk.Frame(
             self.scheduled_click_frame
         )
         self.scheduled_click_actions.grid(
-            row=3, column=0, columnspan=2, sticky="ew", pady=(4, 0)
+            row=2, column=0, columnspan=3, sticky="ew", pady=(4, 0)
         )
         self.scheduled_click_arm_button = ttk.Button(
             self.scheduled_click_actions,
             text="",
             command=self._toggle_scheduled_click,
         )
-        self.scheduled_click_arm_button.pack(side="left")
+        self.scheduled_click_arm_button.pack(side="left", padx=(0, 6))
         self.scheduled_click_test_button = ttk.Button(
             self.scheduled_click_actions,
             text="",
@@ -773,7 +774,7 @@ class LatencyApp:
             anchor="w",
         )
         self.scheduled_click_status_label.pack(
-            side="left", fill="x", expand=True
+            side="left", fill="x", expand=True, padx=(6, 0)
         )
 
         self.path_frame = ttk.LabelFrame(

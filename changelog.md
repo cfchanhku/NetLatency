@@ -2,7 +2,50 @@
 
 All notable changes to this project are documented here. This project follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
-Version: 1.41.0
+Version: 1.44.0
+
+## [1.44.0] - 2026-12-09
+
+### Changed
+
+- Place the **Preset Time** `HH:MM:SS.mmm` / validation label next to the
+  compact **Preset Time** input box on the first row, and place the
+  **Select Area** button and its selected-area readout together on the second
+  row above the **Schedule start** / **Test Click** action row.
+
+### Tests
+
+- `python -m pytest tests -q --tb=short`: 385 passed, 1 failed (pre-existing macOS Tk `winfo_ismapped` check on `radiobutton3` in `test_main_window_layout_scales_and_scrolls`).
+
+## [1.43.0] - 2026-12-09
+
+### Changed
+
+- Keep the **Preset Time** input box compact (non-stretched) and align the
+  **Select Area** button on the same row next to it, with **Schedule start** and
+  **Test Click** on the action row below.
+
+### Fixed
+
+- Re-associate hardware pointer movement (`CGAssociateMouseAndMouseCursorPosition(True)`)
+  after synthetic mouse clicks on macOS so mouse movement control is restored
+  immediately after an auto-click.
+
+### Tests
+
+- `python -m pytest tests -q --tb=short`: 385 passed, 1 failed (pre-existing macOS Tk `winfo_ismapped` check on `radiobutton3` in `test_main_window_layout_scales_and_scrolls`).
+
+## [1.42.0] - 2026-12-09
+
+### Changed
+
+- Place the Part II Schedule to click buttons (**Select Area**, **Schedule start**,
+  and **Test Click**) together in one row alongside the status readout, with the
+  selected-area readout on the row below.
+
+### Tests
+
+- `python -m pytest tests -q --tb=short`: 384 passed, 1 failed (pre-existing macOS Tk `winfo_ismapped` check on `radiobutton3` in `test_main_window_layout_scales_and_scrolls`).
 
 ## [1.41.0] - 2026-12-08
 
